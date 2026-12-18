@@ -66,9 +66,14 @@ partial class MyRemote {
         using(var pen=new Pen(Hex("DFE9E9"))){
             g.DrawLine(pen,42,406,278,406);g.DrawLine(pen,342,510,950,510);
         }
-        Tile(g,new Rectangle(28,20,39,38),12,Hex("6EABBD"),Hex("33647C"),Color.White,55);
-        Spark(g,45,40,13,Color.White);Spark(g,56,30,5,Hex("F8DE95"));
-        Spark(g,268,39,7,Color.White);Spark(g,287,26,4,Hex("FFF1B9"));
+        using(var input=typeof(MyRemote).Assembly.GetManifestResourceStream("yaoying.png"))
+        using(var logo=Image.FromStream(input)){
+            var save=g.Save();
+            g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+            g.DrawImage(logo,new Rectangle(26,11,83,52));
+            g.Restore(save);
+        }
         Tile(g,new Rectangle(344,163,236,38),10,Color.White,Color.White,Hex("C4D6DD"));
         foreach(int x in new[]{345,568,773}){
             int width=x==345?198:x==568?180:172;

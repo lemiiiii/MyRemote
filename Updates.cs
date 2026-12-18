@@ -10,9 +10,12 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyProduct("遥映")]
+[assembly: System.Reflection.AssemblyTitle("遥映")]
+[assembly: System.Reflection.AssemblyDescription("遥映 · 远程桌面")]
 [assembly: System.Reflection.AssemblyVersion(MyRemote.CurrentVersion)]
 partial class MyRemote {
-    internal const string CurrentVersion="0.7.0";
+    internal const string CurrentVersion="0.8.0";
     const string Releases="https://github.com/lemiiiii/MyRemote/releases/";
     const string Metadata=Releases+"latest/download/update.json";
     Button updateButton;
@@ -91,8 +94,8 @@ partial class MyRemote {
             if(new Version(r.version)<=new Version(CurrentVersion)){
                 status.Text="当前已是最新版本 "+CurrentVersion+"。";return;
             }
-            if(MessageBox.Show(this,"发现 MyRemote "+r.version+"（"+(r.size/1048576.0).ToString("0.0")+" MB）。\n下载并校验后将关闭本窗口，打开安装向导。请先结束串流。",
-                "更新 MyRemote",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+            if(MessageBox.Show(this,"发现遥映 "+r.version+"（"+(r.size/1048576.0).ToString("0.0")+" MB）。\n下载并校验后将关闭本窗口，打开安装向导。请先结束串流。",
+                "更新遥映",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
             var dir=Directory.CreateDirectory(Path.Combine(folder,"Updates",Guid.NewGuid().ToString("N")));
             var file=Path.Combine(dir.FullName,r.Filename());
             var progress=new Progress<int>(n=>{if(!IsDisposed&&!updateButton.Enabled)updateButton.Text=n+"%";});

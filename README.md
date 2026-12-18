@@ -1,6 +1,6 @@
-# MyRemote
+# 遥映
 
-Windows 10/11 x64 远程桌面启动器，使用 Moonlight Qt 连接已授权的 Sunshine 设备。可从本机 Tailscale 读取设备，也支持手动填写私有 IPv4。
+遥映（原 MyRemote）是 Windows 10/11 x64 远程桌面启动器，使用 Moonlight Qt 连接已授权的 Sunshine 设备。可从本机 Tailscale 读取设备，也支持手动填写私有 IPv4。
 
 [下载最新安装包](https://github.com/lemiiiii/MyRemote/releases/latest) · [使用指南](installer/guide.txt)
 
@@ -8,7 +8,7 @@ Windows 10/11 x64 远程桌面启动器，使用 Moonlight Qt 连接已授权的
 
 ## 使用
 
-1. 在被控电脑配置 [Sunshine](https://github.com/LizardByte/Sunshine)，在控制电脑安装 MyRemote。跨网需另行配置获准的专网，例如 [Tailscale](https://tailscale.com/download/windows)。
+1. 在被控电脑配置 [Sunshine](https://github.com/LizardByte/Sunshine)，在控制电脑安装遥映。跨网需另行配置获准的专网，例如 [Tailscale](https://tailscale.com/download/windows)。
 2. 选择设备并点击「首次配对」，在被控端的 Sunshine 管理页面批准 PIN。仅接受自己发起的请求。
 3. 点击「连接桌面」。默认使用 2560×1440、60 FPS、HEVC、8 Mbps 和窗口模式。在线仅表示组网状态。
 
@@ -28,7 +28,7 @@ Windows 10/11 x64 远程桌面启动器，使用 Moonlight Qt 连接已授权的
 
 发布后运行以下命令，退出码 0 表示版本匹配且线上安装包通过校验，不会执行下载的文件。
 
-    (Start-Process ./installer/build/payload/MyRemote.exe -ArgumentList '--verify-release' -Wait -PassThru).ExitCode
+    (Start-Process ./installer/build/payload/遥映.exe -ArgumentList '--verify-release' -Wait -PassThru).ExitCode
 
 ## 第三方组件
 

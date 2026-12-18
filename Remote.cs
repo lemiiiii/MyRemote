@@ -35,7 +35,7 @@ partial class MyRemote : Form {
             Address(),resolution.Text,fps.Value,mbps.Value*1000,codes[codec.SelectedIndex],modes[mode.SelectedIndex]);
     }
     void Launch(string args) {
-        if (!File.Exists(moon)) throw new Exception("找不到 Moonlight，请重新安装 MyRemote。");
+        if (!File.Exists(moon)) throw new Exception("找不到 Moonlight，请重新安装遥映。");
         Process.Start(new ProcessStartInfo(moon,args){WorkingDirectory=Path.GetDirectoryName(moon),UseShellExecute=false});
         status.Text=args.StartsWith("pair ")?"请在对方电脑点击「本机输入 PIN」，核对并批准配对。":"已启动 Moonlight，请在串流窗口查看连接结果。";
     }
@@ -63,7 +63,8 @@ partial class MyRemote : Form {
     MyRemote(bool test) {
         DoubleBuffered=true;
         Font=new Font("Microsoft YaHei UI",10); ForeColor=ink; BackColor=Color.White;
-        Text="MyRemote "+CurrentVersion; FormBorderStyle=FormBorderStyle.FixedSingle;
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Text="遥映 "+CurrentVersion; FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(1000,622);
         updateButton=ButtonAt("检查更新",416,15,112,CheckUpdate);
         ButtonAt("本机输入 PIN",533,15,143,delegate{Process.Start("https://localhost:47990/pin");});
@@ -100,7 +101,7 @@ partial class MyRemote : Form {
         codec.SelectionChangeCommitted+=custom;
         ApplyPreset();
         status=TextAt("已配对的设备可直接连接。新设备需先完成首次配对。",360,528,594,10);status.ForeColor=sky;status.Height=40;
-        TextAt("MyRemote   /   v"+CurrentVersion,55,595,237,9);
+        TextAt("遥映   /   v"+CurrentVersion,55,595,237,9);
         TextAt("Ctrl + Alt + Shift     /     F   切换全屏          Z   释放鼠标          S   性能统计          Q   退出串流",319,592,672,9);
         string path=Path.Combine(folder,"hosts.txt");
         if(!test && File.Exists(path)) {
