@@ -179,6 +179,7 @@ partial class MyRemote {
             Peer=new Dictionary<string,Peer>{{"home",new Peer{HostName="家里的电脑",TailscaleIPs=new[]{"100.70.0.2"},Online=true}}}};
         s.Peer["home"].Active=true;s.Peer["home"].CurAddr="example";DisplayNetwork(s);devices.SelectedIndex=0;
         ShowInTaskbar=false;Opacity=0;Show();Refresh();
+        VerifyButtonPaint();
         using(var bmp=new Bitmap(Width,Height)){
             DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));
             bmp.Save(Path.Combine(root,"preview.png"));

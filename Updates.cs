@@ -15,7 +15,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("遥映 · 远程桌面")]
 [assembly: System.Reflection.AssemblyVersion(MyRemote.CurrentVersion)]
 partial class MyRemote {
-    internal const string CurrentVersion="0.8.0";
+    internal const string CurrentVersion="0.9.0";
     const string Releases="https://github.com/lemiiiii/MyRemote/releases/";
     const string Metadata=Releases+"latest/download/update.json";
     Button updateButton;
