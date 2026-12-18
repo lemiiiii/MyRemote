@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyVersion(MyRemote.CurrentVersion)]
 partial class MyRemote {
-    internal const string CurrentVersion="0.6.0";
+    internal const string CurrentVersion="0.7.0";
     const string Releases="https://github.com/lemiiiii/MyRemote/releases/";
     const string Metadata=Releases+"latest/download/update.json";
     Button updateButton;

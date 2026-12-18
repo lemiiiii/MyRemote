@@ -10,7 +10,8 @@ partial class MyRemote : Form {
     static string root = AppDomain.CurrentDomain.BaseDirectory;
     static string moon = Path.Combine(root, @"Moonlight\Moonlight.exe");
     string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MyRemote");
-    ComboBox host, preset, resolution, codec, mode;
+    ComboBox host;
+    Selector preset, resolution, codec, mode;
     NumericUpDown fps, mbps;
     Label status;
     Color teal = sky;
@@ -49,11 +50,6 @@ partial class MyRemote : Form {
     Label TextAt(string t,int x,int y,int w,float size) {
         return Place(new Label{Text=t,BackColor=Color.Transparent,ForeColor=size>=13?ink:dim,Font=new Font("Microsoft YaHei UI",size,size>=13?FontStyle.Bold:FontStyle.Regular)},x,y,w,size>=13?34:23);
     }
-    ComboBox Choice(int x,int y,int w,params string[] values) {
-        var box=Place(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},x,y,w,32);
-        if(values.Length>0){box.Items.AddRange(values);box.SelectedIndex=0;}
-        return box;
-    }
     void ApplyPreset() {
         int i=preset.SelectedIndex;
         if(i<0||i>5)return;
@@ -82,26 +78,29 @@ partial class MyRemote : Form {
         });
         targetTitle=TextAt("远程桌面",341,98,419,17);targetTitle.AutoEllipsis=true;
         route=TextAt("手动连接",343,137,408,10);route.ForeColor=sky;
-        host=Choice(345,170,237);host.DropDownStyle=ComboBoxStyle.DropDown;host.AccessibleName="远程 IPv4 地址";
+        host=Place(new ComboBox{FlatStyle=FlatStyle.Flat,BackColor=Color.White,ForeColor=ink},352,169,220,32);host.DropDownStyle=ComboBoxStyle.DropDown;host.AccessibleName="远程 IPv4 地址";
         ButtonAt("保存地址",590,161,99,delegate{string h=Address();if(!host.Items.Contains(h))host.Items.Add(h);Save();});
         ButtonAt("移除",694,161,74,delegate{host.Items.Remove(host.Text);host.Text="";Save();});
-        ButtonAt("连接桌面   →",340,210,240,ConnectDesktop,true);
+        ButtonAt("连接桌面     →",340,210,240,ConnectDesktop,true);
         ButtonAt("首次配对",590,215,117,delegate{Launch("pair "+Address());});
         TextAt("串流设置",342,317,146,13);
-        TextAt("画质预设",343,363,202,10);TextAt("分辨率",566,363,164,10);TextAt("显示方式",771,363,177,10);
-        preset=Choice(345,389,198,"云顶 · 默认 8M 60帧","云顶 · 高清 30M","云顶 · 均衡 15M","日常办公","高刷新率","云顶 · 8M 30帧","自定义");
-        resolution=Choice(568,389,180,"1280x720","1920x1080","2560x1440","3840x2160");
-        mode=Choice(773,389,172,"无边框","全屏","窗口");mode.SelectedIndex=2;
-        TextAt("视频编码",343,431,178,10);TextAt("帧率  FPS",566,431,150,10);TextAt("码率  Mbps",771,431,169,10);
-        codec=Choice(345,457,198,"自动协商","H.264","H.265 / HEVC","AV1");
-        fps=Place(new NumericUpDown{Minimum=10,Maximum=480},568,457,180,32);
-        mbps=Place(new NumericUpDown{Minimum=1,Maximum=500},773,457,172,32);
+        TextAt("画质预设",343,353,202,10);TextAt("分辨率",566,353,164,10);TextAt("显示方式",771,353,177,10);
+        preset=Choice(345,379,198,"云顶 · 均衡","云顶 · 高清","云顶 · 清晰","日常办公","高刷新率","云顶 · 30 帧","自定义");
+        resolution=Choice(568,379,180,"1280x720","1920x1080","2560x1440","3840x2160");
+        mode=Choice(773,379,172,"无边框","全屏","窗口");mode.SelectedIndex=2;
+        TextAt("视频编码",343,430,178,10);TextAt("帧率  FPS",566,430,150,10);TextAt("码率  Mbps",771,430,169,10);
+        codec=Choice(345,456,198,"自动协商","H.264","H.265 / HEVC","AV1");
+        fps=Number(568,180,10,480);
+        mbps=Number(773,172,1,500);
+        preset.AccessibleName="画质预设";resolution.AccessibleName="分辨率";mode.AccessibleName="显示方式";
+        codec.AccessibleName="视频编码";fps.AccessibleName="帧率";mbps.AccessibleName="码率";
         preset.SelectionChangeCommitted+=delegate{ApplyPreset();};
-        EventHandler custom=delegate{if(!updating)preset.SelectedIndex=preset.Items.Count-1;};
+        EventHandler custom=delegate{if(!updating)preset.SelectedIndex=preset.Items.Length-1;};
         resolution.SelectionChangeCommitted+=custom;fps.ValueChanged+=custom;mbps.ValueChanged+=custom;
         codec.SelectionChangeCommitted+=custom;
         ApplyPreset();
-        status=TextAt("已配对的设备可直接连接。新设备需先完成首次配对。",342,520,606,10);status.ForeColor=sky;status.Height=45;
+        status=TextAt("已配对的设备可直接连接。新设备需先完成首次配对。",360,528,594,10);status.ForeColor=sky;status.Height=40;
+        TextAt("MyRemote   /   v"+CurrentVersion,55,595,237,9);
         TextAt("Ctrl + Alt + Shift     /     F   切换全屏          Z   释放鼠标          S   性能统计          Q   退出串流",319,592,672,9);
         string path=Path.Combine(folder,"hosts.txt");
         if(!test && File.Exists(path)) {
@@ -132,6 +131,10 @@ partial class MyRemote : Form {
                 if(!u.StreamArgs().Contains("--bitrate "+new[]{8,30,15,6,50,8}[i]+"000 "))return 4;
             }
             if(!u.StreamArgs().Contains("2560x1440 --fps 120 --bitrate 50000"))return 3;
+            u.mode.SelectedIndex=1;
+            if(!u.StreamArgs().Contains("--display-mode fullscreen"))return 8;
+            u.mode.SelectedIndex=2;u.fps.Value=60;u.mbps.Value=12;
+            if(u.preset.SelectedIndex!=6||!u.StreamArgs().Contains("--fps 60 --bitrate 12000"))return 9;
             return 0;
         }
     }
