@@ -1,0 +1,14 @@
+/bin/
+/client-*/
+/installer/build/
+*.exe
+*.zip
+*.log
+*.user
+*.ini
+*.pfx
+*.key
+*.pem
+*.dat
+*.json
+/MyRemote-*.png

@@ -1,0 +1,138 @@
+﻿using System;
+using System.Drawing;
+using System.IO;
+using System.Diagnostics;
+using System.Linq;
+using System.Net;
+using System.Windows.Forms;
+
+partial class MyRemote : Form {
+    static string root = AppDomain.CurrentDomain.BaseDirectory;
+    static string moon = Path.Combine(root, @"Moonlight\Moonlight.exe");
+    string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"MyRemote");
+    ComboBox host, preset, resolution, codec, mode;
+    NumericUpDown fps, mbps;
+    Label status;
+    Color teal = sky;
+    bool updating;
+
+    public static bool LocalAddress(string h) {
+        IPAddress ip;
+        if (!IPAddress.TryParse(h,out ip) || ip.ToString()!=h) return false;
+        var b=ip.GetAddressBytes();
+        return b.Length==4 && (b[0]==10 || b[0]==192 && b[1]==168 ||
+            b[0]==172 && b[1]>=16 && b[1]<=31 || b[0]==100 && b[1]>=64 && b[1]<=127);
+    }
+    string Address() {
+        string h=host.Text.Trim();
+        if (!LocalAddress(h)) throw new Exception("请输入局域网或 Tailscale IPv4 地址，例如 192.168.1.10。");
+        return h;
+    }
+    string StreamArgs() {
+        string[] codes={"auto","H.264","HEVC","AV1"}, modes={"borderless","fullscreen","windowed"};
+        return String.Format("stream {0} Desktop --resolution {1} --fps {2} --bitrate {3} --video-codec {4} --display-mode {5} --video-decoder auto --no-hdr --no-yuv444 --audio-config stereo --keep-awake --absolute-mouse",
+            Address(),resolution.Text,fps.Value,mbps.Value*1000,codes[codec.SelectedIndex],modes[mode.SelectedIndex]);
+    }
+    void Launch(string args) {
+        if (!File.Exists(moon)) throw new Exception("找不到 Moonlight，请重新安装 MyRemote。");
+        Process.Start(new ProcessStartInfo(moon,args){WorkingDirectory=Path.GetDirectoryName(moon),UseShellExecute=false});
+        status.Text=args.StartsWith("pair ")?"请在对方电脑点击「本机输入 PIN」，核对并批准配对。":"已启动 Moonlight，请在串流窗口查看连接结果。";
+    }
+    void Save() {
+        Directory.CreateDirectory(folder);
+        File.WriteAllLines(Path.Combine(folder,"hosts.txt"),host.Items.Cast<string>().ToArray());
+        status.Text="本机设备列表已更新。";
+    }
+    T Place<T>(T item,int x,int y,int w,int h) where T:Control {
+        item.SetBounds(x,y,w,h); Controls.Add(item); return item;
+    }
+    Label TextAt(string t,int x,int y,int w,float size) {
+        return Place(new Label{Text=t,BackColor=Color.Transparent,ForeColor=size>=13?ink:dim,Font=new Font("Microsoft YaHei UI",size,size>=13?FontStyle.Bold:FontStyle.Regular)},x,y,w,size>=13?34:23);
+    }
+    ComboBox Choice(int x,int y,int w,params string[] values) {
+        var box=Place(new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},x,y,w,32);
+        if(values.Length>0){box.Items.AddRange(values);box.SelectedIndex=0;}
+        return box;
+    }
+    void ApplyPreset() {
+        int i=preset.SelectedIndex;
+        if(i<0||i>5)return;
+        updating=true;
+        resolution.SelectedIndex=i==3?1:2;
+        fps.Value=new[]{60,60,60,30,120,30}[i];
+        mbps.Value=new[]{8,30,15,6,50,8}[i];
+        codec.SelectedIndex=i==3?0:2;
+        updating=false;
+    }
+    MyRemote(bool test) {
+        DoubleBuffered=true;
+        Font=new Font("Microsoft YaHei UI",10); ForeColor=ink; BackColor=Color.White;
+        Text="MyRemote "+CurrentVersion; FormBorderStyle=FormBorderStyle.FixedSingle;
+        MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(1000,622);
+        updateButton=ButtonAt("检查更新",416,15,112,CheckUpdate);
+        ButtonAt("本机输入 PIN",533,15,143,delegate{Process.Start("https://localhost:47990/pin");});
+        ButtonAt("本机设置",681,15,111,delegate{Process.Start("https://localhost:47990/");});
+        ButtonAt("使用指南",797,15,106,delegate{Process.Start(Path.Combine(root,"使用指南.txt"));});
+        ButtonAt("更多",908,15,73,delegate{
+            var menu=new ContextMenuStrip();
+            menu.Items.Add("打开 Moonlight",null,delegate{Launch("");});
+            menu.Items.Add("下载 Sunshine",null,delegate{Process.Start("https://github.com/LizardByte/Sunshine/releases");});
+            menu.Closed+=delegate{BeginInvoke(new Action(menu.Dispose));};
+            menu.Show(this,new Point(816,58));
+        });
+        targetTitle=TextAt("远程桌面",341,98,419,17);targetTitle.AutoEllipsis=true;
+        route=TextAt("手动连接",343,137,408,10);route.ForeColor=sky;
+        host=Choice(345,170,237);host.DropDownStyle=ComboBoxStyle.DropDown;host.AccessibleName="远程 IPv4 地址";
+        ButtonAt("保存地址",590,161,99,delegate{string h=Address();if(!host.Items.Contains(h))host.Items.Add(h);Save();});
+        ButtonAt("移除",694,161,74,delegate{host.Items.Remove(host.Text);host.Text="";Save();});
+        ButtonAt("连接桌面   →",340,210,240,ConnectDesktop,true);
+        ButtonAt("首次配对",590,215,117,delegate{Launch("pair "+Address());});
+        TextAt("串流设置",342,317,146,13);
+        TextAt("画质预设",343,363,202,10);TextAt("分辨率",566,363,164,10);TextAt("显示方式",771,363,177,10);
+        preset=Choice(345,389,198,"云顶 · 默认 8M 60帧","云顶 · 高清 30M","云顶 · 均衡 15M","日常办公","高刷新率","云顶 · 8M 30帧","自定义");
+        resolution=Choice(568,389,180,"1280x720","1920x1080","2560x1440","3840x2160");
+        mode=Choice(773,389,172,"无边框","全屏","窗口");mode.SelectedIndex=2;
+        TextAt("视频编码",343,431,178,10);TextAt("帧率  FPS",566,431,150,10);TextAt("码率  Mbps",771,431,169,10);
+        codec=Choice(345,457,198,"自动协商","H.264","H.265 / HEVC","AV1");
+        fps=Place(new NumericUpDown{Minimum=10,Maximum=480},568,457,180,32);
+        mbps=Place(new NumericUpDown{Minimum=1,Maximum=500},773,457,172,32);
+        preset.SelectionChangeCommitted+=delegate{ApplyPreset();};
+        EventHandler custom=delegate{if(!updating)preset.SelectedIndex=preset.Items.Count-1;};
+        resolution.SelectionChangeCommitted+=custom;fps.ValueChanged+=custom;mbps.ValueChanged+=custom;
+        codec.SelectionChangeCommitted+=custom;
+        ApplyPreset();
+        status=TextAt("已配对的设备可直接连接。新设备需先完成首次配对。",342,520,606,10);status.ForeColor=sky;status.Height=45;
+        TextAt("Ctrl + Alt + Shift     /     F   切换全屏          Z   释放鼠标          S   性能统计          Q   退出串流",319,592,672,9);
+        string path=Path.Combine(folder,"hosts.txt");
+        if(!test && File.Exists(path)) {
+            try {
+                host.Items.AddRange(File.ReadAllLines(path).Where(LocalAddress).ToArray());
+                if(host.Items.Count>0)host.SelectedIndex=0;
+            } catch(IOException){status.Text="读取地址失败，请手动输入。";}
+              catch(UnauthorizedAccessException){status.Text="地址文件不可读，请手动输入。";}
+        }
+        SetupNetwork(test);
+    }
+    [STAThread] static int Main(string[] args) {
+        Application.EnableVisualStyles();
+        if(args.Contains("--verify-release"))return VerifyPublishedRelease();
+        bool test=args.Contains("--self-test");
+        using(var u=new MyRemote(test)){
+            if(!test){Application.Run(u);return 0;}
+            if(!u.NetworkTests())return 6;
+            if(!UpdateTests())return 7;
+            if(args.Contains("--preview"))u.RenderSample();
+            u.host.Text="100.64.0.7";
+            if(!File.Exists(moon)||u.StreamArgs()!="stream 100.64.0.7 Desktop --resolution 2560x1440 --fps 60 --bitrate 8000 --video-codec HEVC --display-mode windowed --video-decoder auto --no-hdr --no-yuv444 --audio-config stereo --keep-awake --absolute-mouse")return 1;
+            if(LocalAddress("8.8.8.8")||LocalAddress("10.0.0.2 --help")||LocalAddress("100.128.0.1")||!LocalAddress("192.168.1.2")||!LocalAddress("172.16.1.3"))return 2;
+            u.preset.SelectedIndex=5;u.ApplyPreset();
+            if(!u.StreamArgs().Contains("2560x1440 --fps 30 --bitrate 8000 --video-codec HEVC"))return 5;
+            foreach(int i in new[]{1,2,3,4}){
+                u.preset.SelectedIndex=i;u.ApplyPreset();
+                if(!u.StreamArgs().Contains("--bitrate "+new[]{8,30,15,6,50,8}[i]+"000 "))return 4;
+            }
+            if(!u.StreamArgs().Contains("2560x1440 --fps 120 --bitrate 50000"))return 3;
+            return 0;
+        }
+    }
+}
