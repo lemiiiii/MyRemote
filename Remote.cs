@@ -4,6 +4,8 @@ using System.IO;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
+using System.Globalization;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 partial class MyRemote : Form {
@@ -16,6 +18,8 @@ partial class MyRemote : Form {
     Label status;
     Color teal = sky;
     bool updating;
+    InputLanguage previousInputLanguage;
+    int streamAttempt;
 
     public static bool LocalAddress(string h) {
         IPAddress ip;
@@ -36,8 +40,41 @@ partial class MyRemote : Form {
     }
     void Launch(string args) {
         if (!File.Exists(moon)) throw new Exception("找不到 Moonlight，请重新安装遥映。");
-        Process.Start(new ProcessStartInfo(moon,args){WorkingDirectory=Path.GetDirectoryName(moon),UseShellExecute=false});
-        status.Text=args.StartsWith("pair ")?"请在对方电脑点击「本机输入 PIN」，核对并批准配对。":"已启动 Moonlight，请在串流窗口查看连接结果。";
+        bool stream=args.StartsWith("stream ",StringComparison.Ordinal);
+        var p=Process.Start(new ProcessStartInfo(moon,args){WorkingDirectory=Path.GetDirectoryName(moon),UseShellExecute=false});
+        if(!stream){
+            status.Text="请在对方电脑点击「本机输入 PIN」，核对并批准配对。";
+            return;
+        }
+        // Moonlight receives raw key events. Keeping the client in English prevents
+        // the company PC's IME composition UI from appearing over the remote desktop.
+        try{
+            previousInputLanguage=InputLanguage.CurrentInputLanguage;
+            var english=InputLanguage.FromCulture(CultureInfo.GetCultureInfo("en-US"));
+            if(english!=null)InputLanguage.CurrentInputLanguage=english;
+        }catch(ArgumentException){}
+        int attempt=++streamAttempt;
+        status.ForeColor=sky;
+        status.Text="正在启动桌面 · 正在打开 Moonlight…";
+        ShowStreamProgress(p,attempt);
+        p.EnableRaisingEvents=true;
+        p.Exited+=delegate{
+            try{
+                if(previousInputLanguage!=null)InputLanguage.CurrentInputLanguage=previousInputLanguage;
+            }catch(ArgumentException){}
+            if(!IsDisposed&&attempt==streamAttempt)BeginInvoke(new Action(delegate{
+                if(!IsDisposed)status.Text="串流窗口已关闭。";
+            }));
+        };
+    }
+    async void ShowStreamProgress(Process p,int attempt){
+        await Task.Delay(700);
+        if(IsDisposed||attempt!=streamAttempt)return;
+        status.Text="正在启动桌面 · 正在连接 Sunshine…";
+        await Task.Delay(1800);
+        if(IsDisposed||attempt!=streamAttempt)return;
+        if(p.HasExited){status.Text="串流窗口已关闭，请检查家里电脑的 Sunshine。";return;}
+        status.Text="正在启动桌面 · 正在协商视频和音频…";
     }
     void Save() {
         Directory.CreateDirectory(folder);
