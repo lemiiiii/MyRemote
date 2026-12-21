@@ -127,6 +127,7 @@ partial class MyRemote : Form {
         ButtonAt("移除",694,161,74,delegate{host.Items.Remove(host.Text);host.Text="";Save();});
         ButtonAt("连接桌面     →",340,210,240,ConnectDesktop,true);
         ButtonAt("首次配对",590,215,117,delegate{Launch("pair "+Address());});
+        ButtonAt("网络测速",720,215,117,delegate{MeasureNetwork();});
         TextAt("串流设置",342,317,146,13);
         TextAt("画质预设",343,353,202,10);TextAt("分辨率",566,353,164,10);TextAt("显示方式",771,353,177,10);
         preset=Choice(345,379,198,"云顶 · 均衡","云顶 · 高清","云顶 · 清晰","日常办公","高刷新率","云顶 · 30 帧","自定义");
@@ -165,18 +166,21 @@ partial class MyRemote : Form {
                 using(var pinger=new Ping()){
                     var samples=new System.Collections.Generic.List<long>();
                     for(int i=0;i<3;i++){
-                        try{var reply=await pinger.SendPingAsync(target,1500);if(reply.Status==IPStatus.Success)samples.Add(reply.RoundtripTime);}catch(PingException){}
+                        try{var reply=await pinger.SendPingAsync(target,1500);if(reply.Status==IPStatus.Success)samples.Add(reply.RoundtripTime);}catch(Exception){}
                     }
                     if(samples.Count>0)ping=(long)samples.Average();
                 }
             }
-            double down=await TransferMbps("https://speed.cloudflare.com/__down?bytes=5000000",null);
-            double up=await TransferMbps("https://speed.cloudflare.com/__up",new byte[2000000]);
-            double safe=Math.Max(4,Math.Min(50,Math.Floor(Math.Min(down,up)*0.6)));
+            double down=0,up=0;string downError="",upError="";
+            try{down=await TransferMbps("https://speed.cloudflare.com/__down?bytes=5000000",null);}catch(Exception ex){downError=ex.Message;}
+            try{up=await TransferMbps("https://speed.cloudflare.com/__up",new byte[2000000]);}catch(Exception ex){upError=ex.Message;}
+            var rates=new[]{down,up}.Where(x=>x>0).ToArray();
+            if(rates.Length==0)throw new Exception("测速节点暂时不可用，请检查网络或代理设置。");
+            double safe=Math.Max(4,Math.Min(50,Math.Floor(rates.Min()*0.6)));
             string latency=ping<0?"未测到远端延迟":ping+" ms";
             string profile=safe>=25?"2K 60 帧可先从 25 Mbps 开始":safe>=14?"建议使用 1080p60 或 2K 30 帧":safe>=8?"建议使用 1080p 或 2K 30 帧": "建议使用 720p 或降低帧率";
             status.Text="测速完成 · 建议码率 "+safe.ToString("0")+" Mbps";
-            MessageBox.Show(this,String.Format("远端延迟  {0}\n下载参考  {1:0.0} Mbps\n上传参考  {2:0.0} Mbps\n\n建议先用  {3:0} Mbps\n{4}\n\n测速使用本机到 Cloudflare 的公网链路。家里电脑的上传速度是串流上限，实际串流时请以丢包和卡顿情况微调。",latency,down,up,safe,profile),"网络测速与码率建议",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            MessageBox.Show(this,String.Format("远端延迟  {0}\n下载参考  {1}\n上传参考  {2}\n\n建议先用  {3:0} Mbps\n{4}\n\n测速使用本机到公网测速节点的链路。家里电脑的上传速度是串流上限，实际串流时请以丢包和卡顿情况微调。",latency,down>0?down.ToString("0.0")+" Mbps":"失败",up>0?up.ToString("0.0")+" Mbps":"失败",safe,profile),"网络测速与码率建议",MessageBoxButtons.OK,MessageBoxIcon.Information);
         }catch(Exception ex){status.ForeColor=Color.Firebrick;status.Text="测速失败 · "+ex.Message;}
     }
     static async Task<double> TransferMbps(string url,byte[] body){
@@ -187,10 +191,11 @@ partial class MyRemote : Form {
                         watch.Stop();return total*8d/watch.Elapsed.TotalSeconds/1000000d;
                     }}
             }
-            using(var content=new ByteArrayContent(body))using(var response=await client.PostAsync(url,content)){
+            using(var content=new ByteArrayContent(body)){content.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+            using(var response=await client.PostAsync(url,content)){
                 response.EnsureSuccessStatusCode();watch.Stop();return body.LongLength*8d/watch.Elapsed.TotalSeconds/1000000d;
+            }}
             }
-        }
     }
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();
