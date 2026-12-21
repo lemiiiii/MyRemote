@@ -25,6 +25,9 @@ partial class MyRemote : Form {
     int streamAttempt;
     IntPtr moonWindow, moonImeContext;
 
+    void StartClipboardBridge(){ClipboardBridgeStart();}
+    void ConnectClipboardBridge(string address){ClipboardBridgeConnect(address);}
+
     [DllImport("imm32.dll")]
     static extern IntPtr ImmAssociateContext(IntPtr hWnd,IntPtr hIMC);
 
@@ -174,6 +177,7 @@ partial class MyRemote : Form {
               catch(UnauthorizedAccessException){status.Text="地址文件不可读，请手动输入。";}
         }
         SetupNetwork(test);
+        if(!test)StartClipboardBridge();
     }
     async void MeasureNetwork(){
         string target=host.Text.Trim();

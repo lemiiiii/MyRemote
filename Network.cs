@@ -88,6 +88,7 @@ partial class MyRemote {
         var p=devices.SelectedItem as Peer;
         if(p!=null&&!p.Online)throw new Exception("设备显示离线，请检查对方组网状态后刷新。");
         Launch(StreamArgs());
+        ConnectClipboardBridge(Address());
         if(p==null)return;
         try{
             Directory.CreateDirectory(folder);

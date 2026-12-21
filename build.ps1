@@ -21,7 +21,7 @@ Expand-Archive "$work\moonlight.zip" "$stage\Moonlight"
 Expand-Archive "$work\tools.zip" "$stage\compiler"
 Copy-Item "$work\Moonlight-LICENSE.txt" $stage
 (Get-Content installer\guide.txt -Raw).Replace('@VERSION@',$version)|Set-Content "$stage\使用指南.txt" -Encoding utf8BOM
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /win32icon:installer\MyRemote.ico /resource:installer\yaoying.png,yaoying.png "/out:$stage\遥映.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll Remote.cs Network.cs Theme.cs Scene.cs Updates.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /win32icon:installer\MyRemote.ico /resource:installer\yaoying.png,yaoying.png "/out:$stage\遥映.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll Remote.cs Network.cs Clipboard.cs Theme.cs Scene.cs Updates.cs
 if($LASTEXITCODE){throw 'C# compile failed'}
 $p=Start-Process "$stage\遥映.exe" -ArgumentList '--self-test --preview' -WindowStyle Hidden -Wait -PassThru
 if($p.ExitCode){throw "Test failed $($p.ExitCode)"}
