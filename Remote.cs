@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Diagnostics;
@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 using System.Net.Http;
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 partial class MyRemote : Form {
@@ -22,6 +23,10 @@ partial class MyRemote : Form {
     bool updating;
     InputLanguage previousInputLanguage;
     int streamAttempt;
+    IntPtr moonWindow, moonImeContext;
+
+    [DllImport("imm32.dll")]
+    static extern IntPtr ImmAssociateContext(IntPtr hWnd,IntPtr hIMC);
 
     public static bool LocalAddress(string h) {
         IPAddress ip;
@@ -62,6 +67,7 @@ partial class MyRemote : Form {
         p.EnableRaisingEvents=true;
         p.Exited+=delegate{
             try{
+                if(moonWindow!=IntPtr.Zero)ImmAssociateContext(moonWindow,moonImeContext);
                 if(previousInputLanguage!=null)InputLanguage.CurrentInputLanguage=previousInputLanguage;
             }catch(ArgumentException){}
             if(!IsDisposed&&attempt==streamAttempt)BeginInvoke(new Action(delegate{
@@ -71,12 +77,24 @@ partial class MyRemote : Form {
     }
     async void ShowStreamProgress(Process p,int attempt){
         await Task.Delay(700);
+        DisableMoonlightIme(p);
         if(IsDisposed||attempt!=streamAttempt)return;
         status.Text="正在启动桌面 · 正在连接 Sunshine…";
         await Task.Delay(1800);
+        DisableMoonlightIme(p);
         if(IsDisposed||attempt!=streamAttempt)return;
         if(p.HasExited){status.Text="串流窗口已关闭，请检查家里电脑的 Sunshine。";return;}
         status.Text="正在启动桌面 · 正在协商视频和音频…";
+    }
+    void DisableMoonlightIme(Process p){
+        try{
+            p.Refresh();
+            var hwnd=p.MainWindowHandle;
+            if(hwnd!=IntPtr.Zero&&hwnd!=moonWindow){
+                moonWindow=hwnd;
+                moonImeContext=ImmAssociateContext(hwnd,IntPtr.Zero);
+            }
+        }catch(InvalidOperationException){}
     }
     void Save() {
         Directory.CreateDirectory(folder);
