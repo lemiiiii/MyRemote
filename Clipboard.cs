@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -18,6 +19,14 @@ partial class MyRemote {
     Timer clipboardPoll;
     string clipboardHash="";
     bool applyingRemoteClipboard;
+    bool clipboardConnecting;
+    byte stableKind;
+    byte[] stableData;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetClipboardOwner();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetWindowThreadProcessId(IntPtr hWnd,out uint processId);
 
     void ClipboardBridgeStart(){
         try{
@@ -36,10 +45,16 @@ partial class MyRemote {
         }
     }
     void ClipboardBridgeConnect(string address){
-        if(!LocalAddress(address))return;
+        if(!LocalAddress(address)||clipboardConnecting)return;
+        clipboardConnecting=true;
         Task.Run(async delegate{
-            try{var client=new TcpClient();await client.ConnectAsync(address,ClipboardPort);AddClipboardPeer(client);}
-            catch(Exception){}
+            try{
+                for(int i=0;i<30;i++){
+                    try{var client=new TcpClient();var connect=client.ConnectAsync(address,ClipboardPort);if(await Task.WhenAny(connect,Task.Delay(1200))==connect&&client.Connected){AddClipboardPeer(client);return;}client.Close();}
+                    catch(Exception){}
+                    await Task.Delay(800);
+                }
+            }finally{clipboardConnecting=false;}
         });
     }
     void AddClipboardPeer(TcpClient client){
@@ -67,9 +82,19 @@ partial class MyRemote {
     void ClipboardPoll(){
         if(applyingRemoteClipboard||!CanReadClipboard())return;
         try{
+            if(IsMoonlightClipboardOwner()){
+                if(stableData!=null)ApplyRemoteClipboard(stableKind,stableData);
+                return;
+            }
             byte kind;byte[] data;GetClipboardPacket(out kind,out data);if(data==null)return;
-            string hash=Hash(kind,data);if(hash==clipboardHash)return;clipboardHash=hash;BroadcastClipboard(kind,data);
+            string hash=Hash(kind,data);if(hash==clipboardHash)return;clipboardHash=hash;stableKind=kind;stableData=data;BroadcastClipboard(kind,data);
         }catch(Exception){}
+    }
+    bool IsMoonlightClipboardOwner(){
+        try{
+            uint pid;var hwnd=GetClipboardOwner();if(hwnd==IntPtr.Zero||GetWindowThreadProcessId(hwnd,out pid)==0)return false;
+            using(var p=Process.GetProcessById((int)pid))return p.ProcessName.IndexOf("Moonlight",StringComparison.OrdinalIgnoreCase)>=0;
+        }catch{return false;}
     }
     bool CanReadClipboard(){try{return Clipboard.ContainsText()||Clipboard.ContainsImage();}catch{return false;}}
     void GetClipboardPacket(out byte kind,out byte[] data){
@@ -83,6 +108,7 @@ partial class MyRemote {
     void ApplyRemoteClipboard(byte kind,byte[] data){
         try{
             applyingRemoteClipboard=true;clipboardHash=Hash(kind,data);
+            stableKind=kind;stableData=data;
             if(kind==1)Clipboard.SetText(Encoding.UTF8.GetString(data),TextDataFormat.UnicodeText);
             else using(var ms=new MemoryStream(data))using(var image=Image.FromStream(ms))Clipboard.SetImage(new Bitmap(image));
         }catch(Exception){}finally{applyingRemoteClipboard=false;}
