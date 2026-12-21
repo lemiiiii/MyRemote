@@ -6,6 +6,8 @@ using System.Linq;
 using System.Net;
 using System.Globalization;
 using System.Threading.Tasks;
+using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Windows.Forms;
 
 partial class MyRemote : Form {
@@ -110,6 +112,10 @@ partial class MyRemote : Form {
         ButtonAt("更多",908,15,73,delegate{
             var menu=new ContextMenuStrip();
             menu.Items.Add("打开 Moonlight",null,delegate{Launch("");});
+            menu.Items.Add("网络测速与码率建议",null,delegate{MeasureNetwork();});
+            menu.Items.Add("剪贴板同步说明",null,delegate{
+                MessageBox.Show(this,"Moonlight 与 Sunshine 会在串流会话中同步系统剪贴板。\n\n控制端复制后可在家里电脑粘贴，家里电脑复制后也可在控制端粘贴。文字和图片由远程会话处理，遥映不会保存剪贴板内容。","剪贴板同步",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            });
             menu.Items.Add("下载 Sunshine",null,delegate{Process.Start("https://github.com/LizardByte/Sunshine/releases");});
             menu.Closed+=delegate{BeginInvoke(new Action(menu.Dispose));};
             menu.Show(this,new Point(816,58));
@@ -149,6 +155,42 @@ partial class MyRemote : Form {
               catch(UnauthorizedAccessException){status.Text="地址文件不可读，请手动输入。";}
         }
         SetupNetwork(test);
+    }
+    async void MeasureNetwork(){
+        string target=host.Text.Trim();
+        status.ForeColor=sky;status.Text="正在测速 · 测量延迟和公网带宽…";
+        try{
+            long ping=-1;
+            if(LocalAddress(target)){
+                using(var pinger=new Ping()){
+                    var samples=new System.Collections.Generic.List<long>();
+                    for(int i=0;i<3;i++){
+                        try{var reply=await pinger.SendPingAsync(target,1500);if(reply.Status==IPStatus.Success)samples.Add(reply.RoundtripTime);}catch(PingException){}
+                    }
+                    if(samples.Count>0)ping=(long)samples.Average();
+                }
+            }
+            double down=await TransferMbps("https://speed.cloudflare.com/__down?bytes=5000000",null);
+            double up=await TransferMbps("https://speed.cloudflare.com/__up",new byte[2000000]);
+            double safe=Math.Max(4,Math.Min(50,Math.Floor(Math.Min(down,up)*0.6)));
+            string latency=ping<0?"未测到远端延迟":ping+" ms";
+            string profile=safe>=25?"2K 60 帧可先从 25 Mbps 开始":safe>=14?"建议使用 1080p60 或 2K 30 帧":safe>=8?"建议使用 1080p 或 2K 30 帧": "建议使用 720p 或降低帧率";
+            status.Text="测速完成 · 建议码率 "+safe.ToString("0")+" Mbps";
+            MessageBox.Show(this,String.Format("远端延迟  {0}\n下载参考  {1:0.0} Mbps\n上传参考  {2:0.0} Mbps\n\n建议先用  {3:0} Mbps\n{4}\n\n测速使用本机到 Cloudflare 的公网链路。家里电脑的上传速度是串流上限，实际串流时请以丢包和卡顿情况微调。",latency,down,up,safe,profile),"网络测速与码率建议",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }catch(Exception ex){status.ForeColor=Color.Firebrick;status.Text="测速失败 · "+ex.Message;}
+    }
+    static async Task<double> TransferMbps(string url,byte[] body){
+        using(var client=new HttpClient()){client.Timeout=TimeSpan.FromSeconds(20);var watch=Stopwatch.StartNew();
+            if(body==null){using(var response=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead)){
+                    response.EnsureSuccessStatusCode();using(var input=await response.Content.ReadAsStreamAsync()){
+                        var buffer=new byte[65536];long total=0;int n;while((n=await input.ReadAsync(buffer,0,buffer.Length))>0)total+=n;
+                        watch.Stop();return total*8d/watch.Elapsed.TotalSeconds/1000000d;
+                    }}
+            }
+            using(var content=new ByteArrayContent(body))using(var response=await client.PostAsync(url,content)){
+                response.EnsureSuccessStatusCode();watch.Stop();return body.LongLength*8d/watch.Elapsed.TotalSeconds/1000000d;
+            }
+        }
     }
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();
