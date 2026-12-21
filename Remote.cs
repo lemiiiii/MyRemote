@@ -171,11 +171,19 @@ partial class MyRemote : Form {
                     if(samples.Count>0)ping=(long)samples.Average();
                 }
             }
-            double down=0,up=0;string downError="",upError="";
-            try{down=await TransferMbps("https://speed.cloudflare.com/__down?bytes=5000000",null);}catch(Exception ex){downError=ex.Message;}
-            try{up=await TransferMbps("https://speed.cloudflare.com/__up",new byte[2000000]);}catch(Exception ex){upError=ex.Message;}
+            double down=0,up=0;
+            foreach(string endpoint in new[]{"https://speed.cloudflare.com/__down?bytes=5000000","https://httpbin.org/bytes/5000000"}){
+                try{down=await TransferMbps(endpoint,null);break;}catch(Exception){}
+            }
+            foreach(string endpoint in new[]{"https://speed.cloudflare.com/__up","https://httpbin.org/post"}){
+                try{up=await TransferMbps(endpoint,new byte[2000000]);break;}catch(Exception){}
+            }
             var rates=new[]{down,up}.Where(x=>x>0).ToArray();
-            if(rates.Length==0)throw new Exception("测速节点暂时不可用，请检查网络或代理设置。");
+            if(rates.Length==0){
+                status.Text="测速节点不可用 · 已测到延迟";
+                MessageBox.Show(this,String.Format("远端延迟  {0}\n\n公网带宽测速节点无法访问，常见原因是公司网络策略或代理拦截测速站点。\n\n建议先使用 8 Mbps，并在实际串流中观察丢包和卡顿。",ping<0?"未测到":ping+" ms"),"网络测速",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return;
+            }
             double safe=Math.Max(4,Math.Min(50,Math.Floor(rates.Min()*0.6)));
             string latency=ping<0?"未测到远端延迟":ping+" ms";
             string profile=safe>=25?"2K 60 帧可先从 25 Mbps 开始":safe>=14?"建议使用 1080p60 或 2K 30 帧":safe>=8?"建议使用 1080p 或 2K 30 帧": "建议使用 720p 或降低帧率";
@@ -184,7 +192,8 @@ partial class MyRemote : Form {
         }catch(Exception ex){status.ForeColor=Color.Firebrick;status.Text="测速失败 · "+ex.Message;}
     }
     static async Task<double> TransferMbps(string url,byte[] body){
-        using(var client=new HttpClient()){client.Timeout=TimeSpan.FromSeconds(20);var watch=Stopwatch.StartNew();
+        using(var handler=new HttpClientHandler{UseProxy=true,UseDefaultCredentials=true})
+        using(var client=new HttpClient(handler)){client.Timeout=TimeSpan.FromSeconds(20);client.DefaultRequestHeaders.UserAgent.ParseAdd("Yaoying/"+CurrentVersion);var watch=Stopwatch.StartNew();
             if(body==null){using(var response=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead)){
                     response.EnsureSuccessStatusCode();using(var input=await response.Content.ReadAsStreamAsync()){
                         var buffer=new byte[65536];long total=0;int n;while((n=await input.ReadAsync(buffer,0,buffer.Length))>0)total+=n;
