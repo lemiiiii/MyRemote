@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -136,7 +136,10 @@ partial class MyRemote {
     sealed class StepButton:SurfaceButton{
         protected override void DrawFace(Graphics g){
             var r=new Rectangle(1,1,Width-3,Height-3);
-            if(hover||down)Tile(g,r,7,down?edge:paper,down?edge:paper,edge);
+            // Keep the stepper inside the numeric field. Drawing paper here used
+            // to leave a bright square when the mouse crossed the plus or minus.
+            Color fill=down?edge:hover?Hex("ECECEE"):field;
+            Tile(g,r,7,fill,fill,hover?Hex("C9C9CC"):edge);
             int x=Width/2,y=Height/2;
             using(var p=new Pen(ink,1.4f)){
                 g.DrawLine(p,x-5,y,x+5,y);
