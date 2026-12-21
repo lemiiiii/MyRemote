@@ -68,7 +68,9 @@ partial class MyRemote {
             try{ConnectDesktop();}catch(Exception ex){status.Text=ex.Message;status.ForeColor=Color.Firebrick;}
         };
         targetTitle.UseMnemonic=false;
-        host.TextChanged+=delegate{if(!updatingList){initialChoice=false;UpdateTarget();}};
+        host.TextChanged+=delegate{
+            if(!updatingList){initialChoice=false;UpdateTarget();if(LocalAddress(host.Text.Trim()))ConnectClipboardBridge(host.Text.Trim());}
+        };
         if(test)return;
         try{
             var file=Path.Combine(folder,"last-device.txt");

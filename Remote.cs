@@ -177,7 +177,10 @@ partial class MyRemote : Form {
               catch(UnauthorizedAccessException){status.Text="地址文件不可读，请手动输入。";}
         }
         SetupNetwork(test);
-        if(!test)StartClipboardBridge();
+        if(!test){
+            StartClipboardBridge();
+            if(LocalAddress(host.Text.Trim()))ConnectClipboardBridge(host.Text.Trim());
+        }
     }
     async void MeasureNetwork(){
         string target=host.Text.Trim();
