@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -15,7 +15,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("遥映 · 远程桌面")]
 [assembly: System.Reflection.AssemblyVersion(MyRemote.CurrentVersion)]
 partial class MyRemote {
-    internal const string CurrentVersion="0.9.0";
+    internal const string CurrentVersion="0.9.4";
     const string Releases="https://github.com/lemiiiii/MyRemote/releases/";
     const string Metadata=Releases+"latest/download/update.json";
     Button updateButton;
@@ -92,21 +92,20 @@ partial class MyRemote {
             var r=await Latest();
             if(IsDisposed)return;
             if(new Version(r.version)<=new Version(CurrentVersion)){
-                status.Text="当前已是最新版本 "+CurrentVersion+"。";return;
+                status.Text="当前已是最新版本 "+CurrentVersion+"。";
+                MessageBox.Show(this,"当前已经是最新版本「遥映 "+CurrentVersion+"」。","检查更新",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return;
             }
-            if(MessageBox.Show(this,"发现遥映 "+r.version+"（"+(r.size/1048576.0).ToString("0.0")+" MB）。\n下载并校验后将关闭本窗口，打开安装向导。请先结束串流。",
-                "更新遥映",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return;
+            if(MessageBox.Show(this,"发现遥映 "+r.version+"（"+(r.size/1048576.0).ToString("0.0")+" MB）。\n将下载、校验并安装到当前路径：\n"+AppDomain.CurrentDomain.BaseDirectory+"\n\n是否现在更新？",
+                "发现新版本",MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes)return;
             var dir=Directory.CreateDirectory(Path.Combine(folder,"Updates",Guid.NewGuid().ToString("N")));
             var file=Path.Combine(dir.FullName,r.Filename());
             var progress=new Progress<int>(n=>{if(!IsDisposed&&!updateButton.Enabled)updateButton.Text=n+"%";});
             using(var f=new FileStream(file,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
                 await Download(r,f,progress);
             if(IsDisposed)return;
-            using(var f=File.OpenRead(file)){
-                Validate(f,r);
-                Process.Start(new ProcessStartInfo(file){UseShellExecute=true,WorkingDirectory=dir.FullName});
-            }
-            Close();
+            using(var f=File.OpenRead(file))Validate(f,r);
+            InstallAndRestart(file);
         }catch(Exception ex){
             if(IsDisposed)return;
             status.Text=ex is InvalidDataException?ex.Message:"更新未完成，当前版本仍可使用。";
@@ -115,6 +114,19 @@ partial class MyRemote {
                 try{Process.Start(Releases+"latest");}catch{status.Text=Releases+"latest";}
             }
         }finally{if(!IsDisposed){updateButton.Enabled=true;updateButton.Text="检查更新";}}
+    }
+    void InstallAndRestart(string installer){
+        string script=Path.Combine(Path.GetDirectoryName(installer),"install-update.cmd");
+        string exe=Application.ExecutablePath;
+        string installDir=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+        Func<string,string> q=delegate(string s){return "\""+s+"\"";};
+        File.WriteAllText(script,"@echo off\r\n"+
+            "timeout /t 2 /nobreak >nul\r\n"+
+            "start /wait \"\" "+q(installer)+" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /DIR="+q(installDir)+"\r\n"+
+            "start \"\" "+q(exe)+"\r\n",System.Text.Encoding.Default);
+        Process.Start(new ProcessStartInfo("cmd.exe","/c "+q(script)){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(installer)});
+        status.Text="更新包已准备，遥映即将关闭并重新打开…";
+        BeginInvoke(new Action(delegate{Close();}));
     }
     // Read-only end-to-end release verification. Never runs the downloaded binary.
     static int VerifyPublishedRelease(){
@@ -127,7 +139,7 @@ partial class MyRemote {
     }
     static bool UpdateTests(){
         var r=ReadManifest("{\"version\":\"0.10.0\",\"size\":3,\"sha256\":\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"}");
-        if(new Version(r.version)<=new Version("0.9.0")||!r.Url().EndsWith("/v0.10.0/MyRemote-0.10.0-Setup-x64.exe"))return false;
+        if(new Version(r.version)<=new Version("0.9.4")||!r.Url().EndsWith("/v0.10.0/MyRemote-0.10.0-Setup-x64.exe"))return false;
         Validate(new MemoryStream(new byte[]{97,98,99}),r);
         try{Validate(new MemoryStream(new byte[]{97,98,100}),r);return false;}catch(InvalidDataException){}
         try{ReadManifest("{\"version\":\"../other\"}");return false;}catch(InvalidDataException){}
