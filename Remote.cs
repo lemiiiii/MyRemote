@@ -25,9 +25,6 @@ partial class MyRemote : Form {
     int streamAttempt;
     IntPtr moonWindow, moonImeContext;
 
-    void StartClipboardBridge(){ClipboardBridgeStart();}
-    void ConnectClipboardBridge(string address){ClipboardBridgeConnect(address);}
-
     [DllImport("imm32.dll")]
     static extern IntPtr ImmAssociateContext(IntPtr hWnd,IntPtr hIMC);
 
@@ -63,20 +60,24 @@ partial class MyRemote : Form {
             var english=InputLanguage.FromCulture(CultureInfo.GetCultureInfo("en-US"));
             if(english!=null)InputLanguage.CurrentInputLanguage=english;
         }catch(ArgumentException){}
+        StopSharing();
+        streamProcess=p;
+        streamAddress=Address();
         int attempt=++streamAttempt;
         status.ForeColor=sky;
         status.Text="正在启动桌面 · 正在打开 Moonlight…";
         ShowStreamProgress(p,attempt);
-        p.EnableRaisingEvents=true;
+        p.SynchronizingObject=this;
         p.Exited+=delegate{
             try{
                 if(moonWindow!=IntPtr.Zero)ImmAssociateContext(moonWindow,moonImeContext);
                 if(previousInputLanguage!=null)InputLanguage.CurrentInputLanguage=previousInputLanguage;
             }catch(ArgumentException){}
             if(!IsDisposed&&attempt==streamAttempt)BeginInvoke(new Action(delegate{
-                if(!IsDisposed)status.Text="串流窗口已关闭。";
+                if(!IsDisposed && attempt==streamAttempt){StopSharing();streamProcess=null;status.Text="串流窗口已关闭。";}
             }));
         };
+        p.EnableRaisingEvents=true;
     }
     async void ShowStreamProgress(Process p,int attempt){
         await Task.Delay(700);
@@ -134,9 +135,6 @@ partial class MyRemote : Form {
             var menu=new ContextMenuStrip();
             menu.Items.Add("打开 Moonlight",null,delegate{Launch("");});
             menu.Items.Add("网络测速与码率建议",null,delegate{MeasureNetwork();});
-            menu.Items.Add("剪贴板同步说明",null,delegate{
-                MessageBox.Show(this,"Moonlight 与 Sunshine 会在串流会话中同步系统剪贴板。\n\n控制端复制后可在家里电脑粘贴，家里电脑复制后也可在控制端粘贴。文字和图片由远程会话处理，遥映不会保存剪贴板内容。","剪贴板同步",MessageBoxButtons.OK,MessageBoxIcon.Information);
-            });
             menu.Items.Add("下载 Sunshine",null,delegate{Process.Start("https://github.com/LizardByte/Sunshine/releases");});
             menu.Closed+=delegate{BeginInvoke(new Action(menu.Dispose));};
             menu.Show(this,new Point(816,58));
@@ -177,10 +175,12 @@ partial class MyRemote : Form {
               catch(UnauthorizedAccessException){status.Text="地址文件不可读，请手动输入。";}
         }
         SetupNetwork(test);
-        if(!test){
-            StartClipboardBridge();
-            if(LocalAddress(host.Text.Trim()))ConnectClipboardBridge(host.Text.Trim());
-        }
+        shareButton=ButtonAt("剪贴板",843,215,111,ToggleSharing);
+        shareInfo=TextAt("剪贴板未开启",42,374,240,9);
+        shareInfo.AutoEllipsis=true;
+        devices.Height=222;
+        FormClosing+=delegate{StopSharing();};
+        host.TextChanged+=delegate{if(share!=null && host.Text.Trim()!=share.PeerIP)StopSharing();};
     }
     async void MeasureNetwork(){
         string target=host.Text.Trim();
@@ -239,6 +239,7 @@ partial class MyRemote : Form {
             if(!test){Application.Run(u);return 0;}
             if(!u.NetworkTests())return 6;
             if(!UpdateTests())return 7;
+            if(!ClipboardTests())return 10;
             if(args.Contains("--preview"))u.RenderSample();
             u.host.Text="100.64.0.7";
             if(!File.Exists(moon)||u.StreamArgs()!="stream 100.64.0.7 Desktop --resolution 2560x1440 --fps 60 --bitrate 8000 --video-codec HEVC --display-mode windowed --video-decoder auto --no-hdr --no-yuv444 --audio-config stereo --keep-awake --absolute-mouse")return 1;

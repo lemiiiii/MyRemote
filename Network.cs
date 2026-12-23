@@ -12,6 +12,7 @@ using System.Web.Script.Serialization;
 partial class MyRemote {
     // Only the local Tailscale daemon's inventory is used. No subnet probing.
     public class Peer {
+        public string ID {get;set;}
         public string HostName {get;set;}
         public string[] TailscaleIPs {get;set;}
         public bool Online {get;set;}
@@ -69,7 +70,7 @@ partial class MyRemote {
         };
         targetTitle.UseMnemonic=false;
         host.TextChanged+=delegate{
-            if(!updatingList){initialChoice=false;UpdateTarget();if(LocalAddress(host.Text.Trim()))ConnectClipboardBridge(host.Text.Trim());}
+            if(!updatingList){initialChoice=false;UpdateTarget();}
         };
         if(test)return;
         try{
@@ -90,7 +91,6 @@ partial class MyRemote {
         var p=devices.SelectedItem as Peer;
         if(p!=null&&!p.Online)throw new Exception("设备显示离线，请检查对方组网状态后刷新。");
         Launch(StreamArgs());
-        ConnectClipboardBridge(Address());
         if(p==null)return;
         try{
             Directory.CreateDirectory(folder);
@@ -102,6 +102,7 @@ partial class MyRemote {
         return new JavaScriptSerializer{MaxJsonLength=8388608}.Deserialize<NetworkState>(data);
     }
     void DisplayNetwork(NetworkState s){
+        CheckPeer(s);
         backend=s.BackendState??"Unknown";
         bool online=backend=="Running";
         login.Enabled=!loggingIn;
