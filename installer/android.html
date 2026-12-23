@@ -11,14 +11,16 @@
 <section><label for="host">家里电脑的 Tailscale IPv4</label>
 <input id="host" inputmode="decimal" autocomplete="off" placeholder="100.x.x.x" maxlength="15">
 <button id="copy">复制设备地址</button><output id="msg" aria-live="polite"></output>
-<a class="action" href="intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.limelight;S.browser_fallback_url=https%3A%2F%2Fmoonlight-stream.org%2F;end">打开 Moonlight</a>
+<a class="action" href="intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=io.github.lemiiiii.yaoying.unofficial;S.browser_fallback_url=https%3A%2F%2Fgithub.com%2Flemiiiii%2FMyRemote%2Freleases%2Fdownload%2Fv0.12.0%2FYaoying-Android-0.12.0.apk;end">打开遥映</a>
+<a href="https://github.com/lemiiiii/MyRemote/releases/download/v0.12.0/Yaoying-Android-0.12.0.apk">下载遥映 Android 0.12.0</a>
+<a href="intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.limelight;S.browser_fallback_url=https%3A%2F%2Fmoonlight-stream.org%2F;end">打开 Moonlight</a>
 <a href="intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.tailscale.ipn;S.browser_fallback_url=https%3A%2F%2Ftailscale.com%2Fdownload%2Fandroid;end">打开 Tailscale</a></section>
-<section><strong>首次连接</strong><ol><li>两端加入同一获准的 Tailscale 网络。</li><li>在 Moonlight 添加设备，粘贴地址。在电脑上核对并批准手机显示的 PIN。</li><li>选择 Desktop 或已发布的应用。建议先试 1080p、60 帧、8 Mbps。</li></ol><small>本页不发送或保存地址。若浏览器不支持应用跳转，请从桌面打开应用。下载 <a href="https://moonlight-stream.org/">Moonlight</a> 或 <a href="https://tailscale.com/download/android">Tailscale</a>。</small></section></main>
+<section><strong>首次连接</strong><ol><li>两端加入同一获准的 Tailscale 网络。</li><li>在遥映或 Moonlight 添加设备，粘贴地址。在电脑上核对并批准手机显示的 PIN。</li><li>选择 Desktop 或已发布的应用。建议先试 1080p、60 帧、8 Mbps。</li></ol><small>本页不发送或保存地址。若浏览器不支持应用跳转，请从桌面打开应用。下载 <a href="https://moonlight-stream.org/">Moonlight</a> 或 <a href="https://tailscale.com/download/android">Tailscale</a>。</small></section></main>
 <script>
 const h=document.querySelector('#host'),m=document.querySelector('#msg');
 document.querySelector('#copy').onclick=async()=>{
  const s=h.value.trim(),a=s.split('.');
  if(a.length!==4||a.some(x=>!/^\d{1,3}$/.test(x)||Number(x)>255||String(Number(x))!==x)||a[0]!=='100'||Number(a[1])<64||Number(a[1])>127){m.textContent='请核对 Tailscale IPv4 地址';return}
- try{await navigator.clipboard.writeText(s);m.textContent='已复制，在 Moonlight 添加设备时粘贴。'}catch{h.focus();h.select();m.textContent='请长按复制选中的地址。'}
+ try{await navigator.clipboard.writeText(s);m.textContent='已复制，在遥映或 Moonlight 添加设备时粘贴。'}catch{h.focus();h.select();m.textContent='请长按复制选中的地址。'}
 };
 </script></html>

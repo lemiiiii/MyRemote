@@ -59,6 +59,7 @@ partial class MyRemote {
             var row=m.Items.Add(screen.DeviceName+" · "+res+"   采用此分辨率",null,delegate{if(i>=0){fit=false;resolution.SelectedIndex=i;preset.SelectedIndex=6;}});
             row.Enabled=i>=0;
         }
+        m.Items.Add("管理活动屏幕与虚拟屏 · 试用分辨率",null,delegate{ScreenPanel();});
         m.Items.Add("Windows 显示设置 · 管理已安装的虚拟屏",null,delegate{Process.Start("ms-settings:display");});
         m.Items.Add("Sunshine · 本机采集屏幕与自动分辨率",null,delegate{Process.Start("https://localhost:47990/config");});
         m.Closed+=delegate{BeginInvoke(new Action(m.Dispose));};m.Show(this,new Point(490,58));
@@ -69,14 +70,19 @@ partial class MyRemote {
             var page=Path.Combine(root,"Yaoying-Android.html");
             if(File.Exists(page))Process.Start("explorer.exe","/select,"+QPath(page));
         });
+        m.Items.Add("下载遥映 Android 非 Root 版",null,delegate{Process.Start(Releases+"download/v0.12.0/Yaoying-Android-0.12.0.apk");});
         m.Items.Add("手机安装 Moonlight（Android）",null,delegate{Process.Start("https://moonlight-stream.org/");});
         m.Items.Add("手机安装 Tailscale",null,delegate{Process.Start("https://tailscale.com/download/android");});
         string ip=inventory==null||inventory.Self==null?null:inventory.Self.IP;
-        m.Items.Add("如何连接本机",null,delegate{MessageBox.Show(this,"手机与本机加入获准的 Tailscale 网络。\n手机 Moonlight 手动添加 "+(ip??"本机 Tailscale 地址")+"，点击设备。\n在本机「本机输入 PIN」完成首次配对，再从手机启动 Desktop。\n手机端使用 Moonlight 自带的触摸控制。","手机连接");});
+        m.Items.Add("如何连接本机",null,delegate{MessageBox.Show(this,"手机与本机加入获准的 Tailscale 网络。\n手机遥映或 Moonlight 手动添加 "+(ip??"本机 Tailscale 地址")+"，点击设备。\n在本机「本机输入 PIN」完成首次配对，再从手机启动 Desktop。\n手机端支持触摸控制，独立安装后需重新配对。","手机连接");});
         m.Closed+=delegate{BeginInvoke(new Action(m.Dispose));};m.Show(this,new Point(620,58));
     }
     static bool ToolsTests(){
+        if(System.Runtime.InteropServices.Marshal.SizeOf(typeof(DisplayMode))!=220)return false;
         if(QPath(@"E:\Test Folder\1.txt")!="\"E:\\Test Folder\\1.txt\"")return false;
+        for(int mask=0;mask<64;mask++){
+            if(CanPaste((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0,(mask&16)!=0,(mask&32)!=0)!=(mask==31))return false;
+        }
         if(Estimate(20,20,4,0)!=15||Estimate(15,20,0,15)!=18||Estimate(8,8,0,18)!=8)return false;
         if(!SafeApp("云顶 2")||SafeApp("-v")||SafeApp("A\" B")||SafeApp("a\\"))return false;
         if(Advice(new Sample{Down=100},2,60,2)!=30||Advice(new Sample{Down=1},2,60,2)!=0)return false;

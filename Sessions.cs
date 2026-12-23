@@ -26,9 +26,11 @@ partial class MyRemote {
     bool Running{get{return streamProcess!=null;}}
     IntPtr StreamWindow(){
         if(!Running || streamProcess.HasExited)return IntPtr.Zero;
+        int id;
+        var front=GetForegroundWindow();
+        if(front!=IntPtr.Zero && GetWindowThreadProcessId(front,out id)!=0 && id==streamProcess.Id && IsVideo(front))return front;
         streamProcess.Refresh();
         var h=streamProcess.MainWindowHandle;
-        int id;
         return h!=IntPtr.Zero && GetWindowThreadProcessId(h,out id)!=0 && id==streamProcess.Id?h:IntPtr.Zero;
     }
     void SetupSessions(bool test){
@@ -110,6 +112,7 @@ partial class MyRemote {
             closingStream=exitAfter=repeat=false;status.Text="窗口未关闭，请先处理 Moonlight 提示。";
         }
         var h=StreamWindow();
+        RefreshPaste();
         if(bar==null)bar=new SessionBar(this);
         Box b;
         if(h==IntPtr.Zero || IsIconic(h) || !GetWindowRect(h,out b) || GetForegroundWindow()!=h || closingStream){bar.Hide();return;}
@@ -131,6 +134,7 @@ partial class MyRemote {
         if(!hot.Contains(Cursor.Position)){bar.Hide();return;}
         var peer=inventory==null||inventory.Peer==null?null:inventory.Peer.Values.FirstOrDefault(x=>x.IP==streamAddress);
         bar.Caption.Text=elapsed.Elapsed.ToString(@"hh\:mm\:ss")+latency+"\n"+(peer==null?"手动":peer.PathLabel.Replace("在线 · ",""))+" · "+currentRate+"M"+(suggested>0?" → "+suggested+"M":"");
+        bar.PasteState(pasteEnabled&&!hotkeyError);
         bar.Location=new Point(left,top+3);
         if(!bar.Visible)bar.Show();
     }
@@ -149,6 +153,8 @@ partial class MyRemote {
         var m=new ContextMenuStrip{Font=Font};
         if(Running){
             m.Items.Add("返回串流 · "+streamAddress,null,delegate{FocusSession();});
+            var pasteItem=new ToolStripMenuItem("串流前台 Ctrl+V 等待对端确认（本次共享）"){Checked=pasteEnabled};
+            pasteItem.Click+=delegate{TogglePaste();};m.Items.Add(pasteItem);
             m.Items.Add("性能统计",null,delegate{Shortcut("s");});
             m.Items.Add("选择码率并重连",null,delegate{QualityMenu();});
             m.Items.Add("应用当前画质并重连",null,delegate{Reconfigure();});
@@ -237,6 +243,11 @@ partial class MyRemote {
             if(m.Msg==0x21){m.Result=(IntPtr)3;return;}base.WndProc(ref m);
         }
         int pos=150;
+        Button pasteToggle;
+        public void PasteState(bool enabled){
+            pasteToggle.Text=enabled?"已开启":"Ctrl+V";
+            pasteToggle.BackColor=enabled?Color.FromArgb(39,112,86):BackColor;
+        }
         public SessionBar(MyRemote a){
             FormBorderStyle=FormBorderStyle.None;TopMost=true;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
             BackColor=Color.FromArgb(39,41,46);ForeColor=Color.White;Font=new Font("Microsoft YaHei UI",9);
@@ -249,6 +260,7 @@ partial class MyRemote {
                 menu.Show(Cursor.Position);
             });
             Add("粘贴",a.ConfirmPaste);
+            pasteToggle=Add("Ctrl+V",a.TogglePaste);
             Add("剪贴板",()=>a.BringPanel(a.ToggleSharing));
             Add("音量",()=>Process.Start("sndvol.exe"));
             Add("文件",()=>a.BringPanel(a.FilesDialog));
@@ -257,11 +269,12 @@ partial class MyRemote {
             Add("断开",()=>a.EndSession(false));
             ClientSize=new Size(pos+4,44);
         }
-        void Add(string text,Action click){
+        Button Add(string text,Action click){
             var b=new Button{Text=text,FlatStyle=FlatStyle.Flat,ForeColor=Color.White,Cursor=Cursors.Hand,TabStop=false};
             b.FlatAppearance.BorderSize=0;b.FlatAppearance.MouseOverBackColor=Color.FromArgb(77,80,87);
             b.SetBounds(pos,3,58,38);pos+=59;Controls.Add(b);
             b.Click+=delegate{try{click();}catch(Exception ex){MessageBox.Show(ex.Message,"遥映");}};
+            return b;
         }
     }
 }

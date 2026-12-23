@@ -92,7 +92,8 @@ partial class MyRemote : Form {
         ButtonAt("更多",908,15,73,delegate{
             var menu=new ContextMenuStrip();
             menu.Items.Add("管理当前会话",null,delegate{SessionMenu();});
-            menu.Items.Add("本机显示器与虚拟屏",null,delegate{DisplaySettings();});
+            menu.Items.Add("屏幕与虚拟屏管理",null,delegate{ScreenPanel();});
+            menu.Items.Add("串流尺寸与跟随模式",null,delegate{DisplaySettings();});
             menu.Items.Add("手机连接指南",null,delegate{PhoneGuide();});
             menu.Items.Add("公网测速（仅供参考）",null,delegate{PublicSpeed();});
             menu.Items.Add("打开 Moonlight",null,delegate{Launch("");});
@@ -183,6 +184,7 @@ partial class MyRemote : Form {
     }
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();
+        if(args.Contains("--check-screens"))return CheckScreens();
         if(args.Contains("--verify-release"))return VerifyPublishedRelease();
         bool test=args.Contains("--self-test");
         using(var u=new MyRemote(test)){

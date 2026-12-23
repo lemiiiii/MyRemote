@@ -12,3 +12,8 @@
 *.dat
 *.json
 /MyRemote-*.png
+*.apk
+*.idsig
+*.p12
+*.jks
+*.dpapi

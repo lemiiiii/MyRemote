@@ -32,7 +32,9 @@ partial class MyRemote {
         public int Port=ClipPort;
         public bool Active=true,Ready;
         public uint? Requested;
+        public int PasteTicket,PendingTicket;
         public IntPtr Destination;
+        public int Focus;
         public Stopwatch PasteClock;
         public bool Valid(NetworkState s){
             return s!=null && s.BackendState=="Running" && s.Self!=null &&
@@ -48,7 +50,7 @@ partial class MyRemote {
     void StopSharing(string message="剪贴板未开启"){
         var x=share;
         if(x==null)return;
-        share=null;
+        DisablePaste();share=null;
         x.Active=false;
         x.Watch.Dispose();
         if(x.Listener!=null)x.Listener.Stop();
@@ -160,8 +162,9 @@ partial class MyRemote {
             MessageBox.Show(this,"请先在两端开启剪贴板共享，然后在远程窗口内选择输入位置。");return;
         }
         if(h!=GetForegroundWindow())return;
+        share.PasteTicket++;
         share.Requested=GetClipboardSequenceNumber();
-        share.Destination=h;
+        share.Destination=h;share.Focus=focusGeneration;
         share.PasteClock=Stopwatch.StartNew();
         shareInfo.Text="等待写入确认…";
     }
@@ -169,7 +172,7 @@ partial class MyRemote {
         bool TakePaste(uint revision);
         void Paste(uint revision);
         uint Revision();
-        Clip Read(uint expected);
+        Clip Read(uint expected,bool force);
         uint? Write(Clip item,uint expected);
         void Report(string message,bool success);
     }
@@ -187,24 +190,18 @@ partial class MyRemote {
             return UI(()=>{
                 if(!session.Requested.HasValue)return false;
                 bool ok=session.Requested==revision && session.PasteClock.ElapsedMilliseconds<5000;
+                session.PendingTicket=session.PasteTicket;
                 session.Requested=null;
                 if(!ok)app.shareInfo.Text="复制内容已变化或操作超时，请重试";
                 return ok;
             });
         }
         public void Paste(uint revision){
-            UI(()=>{
-                var h=app.StreamWindow();
-                if(session.PasteClock.ElapsedMilliseconds<5000 && session.Requested==null &&
-                   GetClipboardSequenceNumber()==revision && h!=IntPtr.Zero && h==session.Destination && GetForegroundWindow()==h){
-                    SendKeys.SendWait("^v");app.shareInfo.Text="对端已确认，已发送粘贴快捷键";
-                }else app.shareInfo.Text="焦点或内容变化，已取消粘贴";
-                return true;
-            });
+            UI(()=>{if(session.PasteTicket==session.PendingTicket)app.PasteAfterReceipt(session,revision);return true;});
         }
         public uint Revision(){return UI(()=>GetClipboardSequenceNumber());}
-        public Clip Read(uint expected){
-            return UI(()=>GetClipboardOwner()==app.Handle?null:ReadDesktop(expected));
+        public Clip Read(uint expected,bool force){
+            return UI(()=>!force && GetClipboardOwner()==app.Handle?null:ReadDesktop(expected));
         }
         public uint? Write(Clip item,uint expected){return UI(()=>WriteDesktop(app.Handle,item,expected));}
         public void Report(string message,bool success){
@@ -250,7 +247,7 @@ partial class MyRemote {
             bool paste=initiator && b.TakePaste(rev);
             if(incoming==null && (rev!=baseline || paste)){
                 try{
-                    outgoing=b.Read(rev);
+                    outgoing=b.Read(rev,paste);
                     if(outgoing==null){baseline=rev;b.Report("未同步 · 格式或大小不支持",false);}
                     else b.Report("正在发送，请稍候…",false);
                 }catch(ExternalException){b.Report("剪贴板忙，正在重试",false);}
@@ -371,7 +368,7 @@ partial class MyRemote {
         public bool TakePaste(uint rev){bool value=Request;Request=false;return value;}
         public void Paste(uint rev){if(Acks==0)throw new InvalidOperationException();Pastes++;}
         public uint Revision(){return Rev;}
-        public Clip Read(uint expected){return Item;}
+        public Clip Read(uint expected,bool force){return Item;}
         public uint? Write(Clip item,uint expected){
             if(BusyOnce){BusyOnce=false;return null;}
             if(Rev!=expected)return null;
