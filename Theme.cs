@@ -115,7 +115,7 @@ partial class MyRemote {
         return b;
     }
     void Sidebar(){
-        TextAt("遥映",112,19,127,19);
+        TextAt("遥映",112,19,78,19);
         TextAt("我的设备",42,100,130,13);
         ButtonAt("刷新",207,88,76,RefreshNetwork);
         devices=Place(new ListBox{ItemHeight=70,BorderStyle=BorderStyle.None,BackColor=paper,

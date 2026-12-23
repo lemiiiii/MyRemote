@@ -6,6 +6,12 @@
 
 ![模拟设备界面](installer/preview.png)
 
+## 0.11.0 会话工具
+
+![串流工具栏示例](installer/toolbar.png)
+
+窗口顶部中央可打开工具栏。支持会话管理、授权剪贴板确认后粘贴、Taildrop 文件收发、Sunshine 应用列表和切屏。两端测速需要双方选择对方并确认角色，测量的是 TCP 吞吐量。码率变化须确认重连。虚拟显示器需事先安装配置。手机连接助手调用官方 Moonlight Android。
+
 ## 使用
 
 1. 在被控电脑配置 [Sunshine](https://github.com/LizardByte/Sunshine)，在控制电脑安装遥映。跨网需另行配置获准的专网，例如 [Tailscale](https://tailscale.com/download/windows)。

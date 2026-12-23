@@ -29,7 +29,11 @@ partial class MyRemote {
         public TcpListener Listener;
         public TcpClient Socket;
         public Timer Watch;
-        public bool Active=true;
+        public int Port=ClipPort;
+        public bool Active=true,Ready;
+        public uint? Requested;
+        public IntPtr Destination;
+        public Stopwatch PasteClock;
         public bool Valid(NetworkState s){
             return s!=null && s.BackendState=="Running" && s.Self!=null &&
                 s.Self.IP==LocalIP && s.Self.ID==LocalID && s.Peer!=null &&
@@ -38,6 +42,7 @@ partial class MyRemote {
     }
     void CheckPeer(NetworkState s){
         inventory=s;
+        if(probe!=null && !probe.Valid(s))CancelProbe();
         if(share!=null && !share.Valid(s)) StopSharing("设备状态变化，已停止共享");
     }
     void StopSharing(string message="剪贴板未开启"){
@@ -89,10 +94,10 @@ partial class MyRemote {
         s.Watch.Start();
         RunSharing(s,clock);
     }
-    async Task<TcpClient> OpenPeer(Sharing s){
+    async Task<TcpClient> OpenPeer(Sharing s,bool initiate){
         var local=IPAddress.Parse(s.LocalIP);
-        if(s.Stream==null){
-            s.Listener=new TcpListener(local,ClipPort);
+        if(!initiate){
+            s.Listener=new TcpListener(local,s.Port);
             s.Listener.ExclusiveAddressUse=true;
             s.Listener.Start(2);
             while(s.Active){
@@ -106,7 +111,7 @@ partial class MyRemote {
             while(s.Active){
                 var c=s.Socket=new TcpClient(new IPEndPoint(local,0));
                 try{
-                    var connect=c.ConnectAsync(IPAddress.Parse(s.PeerIP),ClipPort);
+                    var connect=c.ConnectAsync(IPAddress.Parse(s.PeerIP),s.Port);
                     if(await Task.WhenAny(connect,Task.Delay(2500))==connect){
                         await connect;
                         if(s.Active)return c;
@@ -124,7 +129,7 @@ partial class MyRemote {
     async void RunSharing(Sharing s,Stopwatch clock){
         string end="共享已断开，请在两端重新开启";
         try{
-            var c=await OpenPeer(s);
+            var c=await OpenPeer(s,s.Stream!=null);
             if(share!=s){c.Close();return;}
             s.Socket=c;c.NoDelay=true;
             c.ReceiveTimeout=c.SendTimeout=15000;
@@ -134,7 +139,7 @@ partial class MyRemote {
             await Task.Run(()=>{w.Write(Magic);if(r.ReadInt32()!=Magic)throw new InvalidDataException();});
             if(share!=s)return;
             if(!OnTunnel(s.LocalIP) || !s.Valid(inventory))return;
-            clock.Stop();
+            clock.Stop();s.Ready=true;
             shareInfo.Text="共享中 · 现在可以复制";
             uint baseline=GetClipboardSequenceNumber();
             var board=new DesktopBoard(this,s);
@@ -149,7 +154,20 @@ partial class MyRemote {
         public byte Kind;
         public byte[] Bytes;
     }
+    void ConfirmPaste(){
+        var h=StreamWindow();
+        if(share==null||!share.Ready||share.Stream!=streamProcess||h==IntPtr.Zero){
+            MessageBox.Show(this,"请先在两端开启剪贴板共享，然后在远程窗口内选择输入位置。");return;
+        }
+        if(h!=GetForegroundWindow())return;
+        share.Requested=GetClipboardSequenceNumber();
+        share.Destination=h;
+        share.PasteClock=Stopwatch.StartNew();
+        shareInfo.Text="等待写入确认…";
+    }
     interface Board {
+        bool TakePaste(uint revision);
+        void Paste(uint revision);
         uint Revision();
         Clip Read(uint expected);
         uint? Write(Clip item,uint expected);
@@ -164,6 +182,25 @@ partial class MyRemote {
                 if(app.share!=session || session.Stream!=null && session.Stream.HasExited)throw new OperationCanceledException();
                 return action();
             }));
+        }
+        public bool TakePaste(uint revision){
+            return UI(()=>{
+                if(!session.Requested.HasValue)return false;
+                bool ok=session.Requested==revision && session.PasteClock.ElapsedMilliseconds<5000;
+                session.Requested=null;
+                if(!ok)app.shareInfo.Text="复制内容已变化或操作超时，请重试";
+                return ok;
+            });
+        }
+        public void Paste(uint revision){
+            UI(()=>{
+                var h=app.StreamWindow();
+                if(session.PasteClock.ElapsedMilliseconds<5000 && session.Requested==null &&
+                   GetClipboardSequenceNumber()==revision && h!=IntPtr.Zero && h==session.Destination && GetForegroundWindow()==h){
+                    SendKeys.SendWait("^v");app.shareInfo.Text="对端已确认，已发送粘贴快捷键";
+                }else app.shareInfo.Text="焦点或内容变化，已取消粘贴";
+                return true;
+            });
         }
         public uint Revision(){return UI(()=>GetClipboardSequenceNumber());}
         public Clip Read(uint expected){
@@ -210,7 +247,8 @@ partial class MyRemote {
             }
             var rev=b.Revision();
             Clip outgoing=null;
-            if(incoming==null && rev!=baseline){
+            bool paste=initiator && b.TakePaste(rev);
+            if(incoming==null && (rev!=baseline || paste)){
                 try{
                     outgoing=b.Read(rev);
                     if(outgoing==null){baseline=rev;b.Report("未同步 · 格式或大小不支持",false);}
@@ -233,6 +271,7 @@ partial class MyRemote {
             if(state==Written){
                 if(outgoing!=null)baseline=rev;
                 b.Report(outgoing!=null?"已写入对方 · 可以粘贴":"已收到 · 可以粘贴",true);
+                if(paste && outgoing!=null)b.Paste(rev);
             }else if(state==Conflict){
                 baseline=rev;
                 b.Report("两端同时复制，请重新复制",false);
@@ -327,7 +366,10 @@ partial class MyRemote {
         public uint Rev=1;
         public int Writes,Acks;
         public Clip Item;
-        public bool BusyOnce;
+        public bool BusyOnce,Request;
+        public int Pastes;
+        public bool TakePaste(uint rev){bool value=Request;Request=false;return value;}
+        public void Paste(uint rev){if(Acks==0)throw new InvalidOperationException();Pastes++;}
         public uint Revision(){return Rev;}
         public Clip Read(uint expected){return Item;}
         public uint? Write(Clip item,uint expected){
@@ -355,6 +397,13 @@ partial class MyRemote {
         try{return DoClipboardTests();}catch(Exception ex){Console.Error.WriteLine(ex.GetType().Name+" "+ex.Message);return false;}
     }
     static bool DoClipboardTests(){
+        var first=new FakeBoard{Request=true,Item=new Clip{Kind=TextItem,Bytes=Utf.GetBytes("paste")}};
+        var second=new FakeBoard();
+        VerifyPair(first,second,1,1);
+        if(first.Pastes!=1||second.Writes!=1)return false;
+        first.Request=true;second.Rev++;
+        VerifyPair(first,second,1,1);
+        if(first.Pastes!=1)return false;
         var a=new FakeBoard();
         var b=new FakeBoard();
         var text=new Clip{Kind=TextItem,Bytes=Utf.GetBytes("遥映\r\n🍀")};

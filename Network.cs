@@ -88,6 +88,7 @@ partial class MyRemote {
         route.Text=p==null?"手动连接":p.PathLabel;
     }
     void ConnectDesktop(){
+        if(Running){SessionMenu();return;}
         var p=devices.SelectedItem as Peer;
         if(p!=null&&!p.Online)throw new Exception("设备显示离线，请检查对方组网状态后刷新。");
         Launch(StreamArgs());
@@ -184,6 +185,14 @@ partial class MyRemote {
         s.Peer["home"].Active=true;s.Peer["home"].CurAddr="example";DisplayNetwork(s);devices.SelectedIndex=0;
         ShowInTaskbar=false;Opacity=0;Show();Refresh();
         VerifyButtonPaint();
+        using(var sampleBar=new SessionBar(this))
+        using(var picture=new Bitmap(sampleBar.Width,sampleBar.Height)){
+            sampleBar.Caption.Text="00:08:24 · 23ms\n直连 · 8M";
+            sampleBar.ShowInTaskbar=false;sampleBar.Opacity=0;sampleBar.Show();sampleBar.Refresh();
+            sampleBar.DrawToBitmap(picture,new Rectangle(Point.Empty,picture.Size));
+            picture.Save(Path.Combine(root,"toolbar.png"));
+            sampleBar.Hide();
+        }
         using(var bmp=new Bitmap(Width,Height)){
             DrawToBitmap(bmp,new Rectangle(0,0,Width,Height));
             bmp.Save(Path.Combine(root,"preview.png"));

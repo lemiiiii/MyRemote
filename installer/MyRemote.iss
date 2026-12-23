@@ -36,6 +36,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 Source: "{#Stage}\遥映.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\Yaoying-Android.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\*.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Stage}\Moonlight\*"; DestDir: "{app}\Moonlight"; Excludes: "portable.dat"; Flags: ignoreversion recursesubdirs
 

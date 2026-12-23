@@ -4,11 +4,9 @@ using System.IO;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
-using System.Globalization;
 using System.Threading.Tasks;
 using System.Net.Http;
 using System.Net.NetworkInformation;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 partial class MyRemote : Form {
@@ -21,12 +19,8 @@ partial class MyRemote : Form {
     Label status;
     Color teal = sky;
     bool updating;
-    InputLanguage previousInputLanguage;
-    int streamAttempt;
-    IntPtr moonWindow, moonImeContext;
 
-    [DllImport("imm32.dll")]
-    static extern IntPtr ImmAssociateContext(IntPtr hWnd,IntPtr hIMC);
+    int streamAttempt;
 
     public static bool LocalAddress(string h) {
         IPAddress ip;
@@ -43,62 +37,24 @@ partial class MyRemote : Form {
     string StreamArgs() {
         string[] codes={"auto","H.264","HEVC","AV1"}, modes={"borderless","fullscreen","windowed"};
         return String.Format("stream {0} Desktop --resolution {1} --fps {2} --bitrate {3} --video-codec {4} --display-mode {5} --video-decoder auto --no-hdr --no-yuv444 --audio-config stereo --keep-awake --absolute-mouse",
-            Address(),resolution.Text,fps.Value,mbps.Value*1000,codes[codec.SelectedIndex],modes[mode.SelectedIndex]);
+            Address(),resolution.Text,fps.Value,mbps.Value*1000,codes[codec.SelectedIndex],modes[mode.SelectedIndex])+(overlay?" --performance-overlay":"")+(fit?" --game-optimization":"");
     }
     void Launch(string args) {
         if (!File.Exists(moon)) throw new Exception("找不到 Moonlight，请重新安装遥映。");
         bool stream=args.StartsWith("stream ",StringComparison.Ordinal);
+        if(stream && Running){FocusSession();return;}
+        if(stream && fit){
+            var bounds=Screen.FromControl(this).Bounds;
+            string size=bounds.Width+"x"+bounds.Height;
+            if(bounds.Width>=640 && bounds.Height>=480 && bounds.Width<=7680 && bounds.Height<=4320)
+                args=System.Text.RegularExpressions.Regex.Replace(args,@" --resolution \d+x\d+"," --resolution "+size);
+        }
         var p=Process.Start(new ProcessStartInfo(moon,args){WorkingDirectory=Path.GetDirectoryName(moon),UseShellExecute=false});
         if(!stream){
-            status.Text="请在对方电脑点击「本机输入 PIN」，核对并批准配对。";
+            p.Dispose();status.Text=args==""?"已打开 Moonlight。":"请在对方电脑点击「本机输入 PIN」，核对并批准配对。";
             return;
         }
-        // Moonlight receives raw key events. Keeping the client in English prevents
-        // the company PC's IME composition UI from appearing over the remote desktop.
-        try{
-            previousInputLanguage=InputLanguage.CurrentInputLanguage;
-            var english=InputLanguage.FromCulture(CultureInfo.GetCultureInfo("en-US"));
-            if(english!=null)InputLanguage.CurrentInputLanguage=english;
-        }catch(ArgumentException){}
-        StopSharing();
-        streamProcess=p;
-        streamAddress=Address();
-        int attempt=++streamAttempt;
-        status.ForeColor=sky;
-        status.Text="正在启动桌面 · 正在打开 Moonlight…";
-        ShowStreamProgress(p,attempt);
-        p.SynchronizingObject=this;
-        p.Exited+=delegate{
-            try{
-                if(moonWindow!=IntPtr.Zero)ImmAssociateContext(moonWindow,moonImeContext);
-                if(previousInputLanguage!=null)InputLanguage.CurrentInputLanguage=previousInputLanguage;
-            }catch(ArgumentException){}
-            if(!IsDisposed&&attempt==streamAttempt)BeginInvoke(new Action(delegate{
-                if(!IsDisposed && attempt==streamAttempt){StopSharing();streamProcess=null;status.Text="串流窗口已关闭。";}
-            }));
-        };
-        p.EnableRaisingEvents=true;
-    }
-    async void ShowStreamProgress(Process p,int attempt){
-        await Task.Delay(700);
-        DisableMoonlightIme(p);
-        if(IsDisposed||attempt!=streamAttempt)return;
-        status.Text="正在启动桌面 · 正在连接 Sunshine…";
-        await Task.Delay(1800);
-        DisableMoonlightIme(p);
-        if(IsDisposed||attempt!=streamAttempt)return;
-        if(p.HasExited){status.Text="串流窗口已关闭，请检查家里电脑的 Sunshine。";return;}
-        status.Text="正在启动桌面 · 正在协商视频和音频…";
-    }
-    void DisableMoonlightIme(Process p){
-        try{
-            p.Refresh();
-            var hwnd=p.MainWindowHandle;
-            if(hwnd!=IntPtr.Zero&&hwnd!=moonWindow){
-                moonWindow=hwnd;
-                moonImeContext=ImmAssociateContext(hwnd,IntPtr.Zero);
-            }
-        }catch(InvalidOperationException){}
+        StartSession(p,args);
     }
     void Save() {
         Directory.CreateDirectory(folder);
@@ -127,12 +83,18 @@ partial class MyRemote : Form {
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Text="遥映 "+CurrentVersion; FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;ClientSize=new Size(1000,622);
+        ButtonAt("远程应用",192,15,108,ChooseApp);
+        ButtonAt("文件传输",304,15,108,FilesDialog);
         updateButton=ButtonAt("检查更新",416,15,112,CheckUpdate);
         ButtonAt("本机输入 PIN",533,15,143,delegate{Process.Start("https://localhost:47990/pin");});
         ButtonAt("本机设置",681,15,111,delegate{Process.Start("https://localhost:47990/");});
         ButtonAt("使用指南",797,15,106,delegate{Process.Start(Path.Combine(root,"使用指南.txt"));});
         ButtonAt("更多",908,15,73,delegate{
             var menu=new ContextMenuStrip();
+            menu.Items.Add("管理当前会话",null,delegate{SessionMenu();});
+            menu.Items.Add("本机显示器与虚拟屏",null,delegate{DisplaySettings();});
+            menu.Items.Add("手机连接指南",null,delegate{PhoneGuide();});
+            menu.Items.Add("公网测速（仅供参考）",null,delegate{PublicSpeed();});
             menu.Items.Add("打开 Moonlight",null,delegate{Launch("");});
             menu.Items.Add("网络测速与码率建议",null,delegate{MeasureNetwork();});
             menu.Items.Add("下载 Sunshine",null,delegate{Process.Start("https://github.com/LizardByte/Sunshine/releases");});
@@ -144,9 +106,9 @@ partial class MyRemote : Form {
         host=Place(new ComboBox{FlatStyle=FlatStyle.Flat,BackColor=Color.White,ForeColor=ink},352,169,220,32);host.DropDownStyle=ComboBoxStyle.DropDown;host.AccessibleName="远程 IPv4 地址";
         ButtonAt("保存地址",590,161,99,delegate{string h=Address();if(!host.Items.Contains(h))host.Items.Add(h);Save();});
         ButtonAt("移除",694,161,74,delegate{host.Items.Remove(host.Text);host.Text="";Save();});
-        ButtonAt("连接桌面     →",340,210,240,ConnectDesktop,true);
+        connectButton=ButtonAt("连接桌面     →",340,210,240,ConnectDesktop,true);
         ButtonAt("首次配对",590,215,117,delegate{Launch("pair "+Address());});
-        ButtonAt("网络测速",720,215,117,delegate{MeasureNetwork();});
+        speedButton=ButtonAt("网络测速",720,215,117,delegate{MeasureNetwork();});
         TextAt("串流设置",342,317,146,13);
         TextAt("画质预设",343,353,202,10);TextAt("分辨率",566,353,164,10);TextAt("显示方式",771,353,177,10);
         preset=Choice(345,379,198,"云顶 · 均衡","云顶 · 高清","云顶 · 清晰","日常办公","高刷新率","云顶 · 30 帧","自定义");
@@ -179,10 +141,10 @@ partial class MyRemote : Form {
         shareInfo=TextAt("剪贴板未开启",42,374,240,9);
         shareInfo.AutoEllipsis=true;
         devices.Height=222;
-        FormClosing+=delegate{StopSharing();};
-        host.TextChanged+=delegate{if(share!=null && host.Text.Trim()!=share.PeerIP)StopSharing();};
+        SetupSessions(test);
+        host.TextChanged+=delegate{if(share!=null && host.Text.Trim()!=share.PeerIP)StopSharing();if(probe!=null&&host.Text.Trim()!=probe.PeerIP)CancelProbe();};
     }
-    async void MeasureNetwork(){
+    async void PublicSpeed(){
         string target=host.Text.Trim();
         status.ForeColor=sky;status.Text="正在测速 · 测量延迟和公网带宽…";
         try{
@@ -197,27 +159,15 @@ partial class MyRemote : Form {
                 }
             }
             double down=0,up=0;
-            foreach(string endpoint in new[]{"https://speed.cloudflare.com/__down?bytes=5000000","https://httpbin.org/bytes/5000000"}){
-                try{down=await TransferMbps(endpoint,null);break;}catch(Exception){}
-            }
-            foreach(string endpoint in new[]{"https://speed.cloudflare.com/__up","https://httpbin.org/post"}){
-                try{up=await TransferMbps(endpoint,new byte[2000000]);break;}catch(Exception){}
-            }
-            var rates=new[]{down,up}.Where(x=>x>0).ToArray();
-            if(rates.Length==0){
-                status.Text="测速节点不可用 · 已测到延迟";
-                MessageBox.Show(this,String.Format("远端延迟  {0}\n\n公网带宽测速节点无法访问，常见原因是公司网络策略或代理拦截测速站点。\n\n建议先使用 8 Mbps，并在实际串流中观察丢包和卡顿。",ping<0?"未测到":ping+" ms"),"网络测速",MessageBoxButtons.OK,MessageBoxIcon.Information);
-                return;
-            }
-            double safe=Math.Max(4,Math.Min(50,Math.Floor(rates.Min()*0.6)));
-            string latency=ping<0?"未测到远端延迟":ping+" ms";
-            string profile=safe>=25?"2K 60 帧可先从 25 Mbps 开始":safe>=14?"建议使用 1080p60 或 2K 30 帧":safe>=8?"建议使用 1080p 或 2K 30 帧": "建议使用 720p 或降低帧率";
-            status.Text="测速完成 · 建议码率 "+safe.ToString("0")+" Mbps";
-            MessageBox.Show(this,String.Format("远端延迟  {0}\n下载参考  {1}\n上传参考  {2}\n\n建议先用  {3:0} Mbps\n{4}\n\n测速使用本机到公网测速节点的链路。家里电脑的上传速度是串流上限，实际串流时请以丢包和卡顿情况微调。",latency,down>0?down.ToString("0.0")+" Mbps":"失败",up>0?up.ToString("0.0")+" Mbps":"失败",safe,profile),"网络测速与码率建议",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            try{down=await TransferMbps("https://speed.cloudflare.com/__down?bytes=5000000",null);}catch(HttpRequestException){}catch(TaskCanceledException){}
+            try{up=await TransferMbps("https://speed.cloudflare.com/__up",new byte[2000000]);}catch(HttpRequestException){}catch(TaskCanceledException){}
+            if(IsDisposed)return;
+            status.Text="公网测速结束 · 实际串流建议请使用主面板的两端测速。";
+            MessageBox.Show(this,"远端延迟  "+(ping<0?"未测到":ping+" ms")+"\n本机公网下载  "+(down>0?down.ToString("0.0")+" Mbps":"未测到")+"\n本机公网上传  "+(up>0?up.ToString("0.0")+" Mbps":"未测到")+"\n\n仅测本机到 Cloudflare 的链路。实际串流建议请使用两端测速。","公网测速");
         }catch(Exception ex){status.ForeColor=Color.Firebrick;status.Text="测速失败 · "+ex.Message;}
     }
     static async Task<double> TransferMbps(string url,byte[] body){
-        using(var handler=new HttpClientHandler{UseProxy=true,UseDefaultCredentials=true})
+        using(var handler=new HttpClientHandler{UseProxy=true,UseDefaultCredentials=false})
         using(var client=new HttpClient(handler)){client.Timeout=TimeSpan.FromSeconds(20);client.DefaultRequestHeaders.UserAgent.ParseAdd("Yaoying/"+CurrentVersion);var watch=Stopwatch.StartNew();
             if(body==null){using(var response=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead)){
                     response.EnsureSuccessStatusCode();using(var input=await response.Content.ReadAsStreamAsync()){
@@ -240,6 +190,7 @@ partial class MyRemote : Form {
             if(!u.NetworkTests())return 6;
             if(!UpdateTests())return 7;
             if(!ClipboardTests())return 10;
+            if(!ToolsTests())return 14;
             if(args.Contains("--preview"))u.RenderSample();
             u.host.Text="100.64.0.7";
             if(!File.Exists(moon)||u.StreamArgs()!="stream 100.64.0.7 Desktop --resolution 2560x1440 --fps 60 --bitrate 8000 --video-codec HEVC --display-mode windowed --video-decoder auto --no-hdr --no-yuv444 --audio-config stereo --keep-awake --absolute-mouse")return 1;
