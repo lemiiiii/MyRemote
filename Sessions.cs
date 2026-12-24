@@ -45,7 +45,7 @@ partial class MyRemote {
                 if(MessageBox.Show(this,"断开本次 Moonlight 串流并退出遥映？\n选择否会保留两个窗口。","结束会话",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
                 exitAfter=true;EndSession(false);return;
             }
-            StopSharing();CancelProbe();sessionTick.Dispose();
+            StopReceiver();StopSharing();CancelProbe();sessionTick.Dispose();
             if(bar!=null)bar.Dispose();
         };
     }
@@ -133,7 +133,7 @@ partial class MyRemote {
         var hot=new Rectangle(left,top,bar.Width,bar.Visible?72:36);
         if(!hot.Contains(Cursor.Position)){bar.Hide();return;}
         var peer=inventory==null||inventory.Peer==null?null:inventory.Peer.Values.FirstOrDefault(x=>x.IP==streamAddress);
-        bar.Caption.Text=elapsed.Elapsed.ToString(@"hh\:mm\:ss")+latency+"\n"+(peer==null?"手动":peer.PathLabel.Replace("在线 · ",""))+" · "+currentRate+"M"+(suggested>0?" → "+suggested+"M":"");
+        bar.Caption.Text=elapsed.Elapsed.ToString(@"hh\:mm\:ss")+latency+"\n"+(peer==null?"手动":peer.PathLabel.Replace("在线 · ",""))+" · 请求"+currentRate+"M"+(suggested>0?" → "+suggested+"M":"");
         bar.PasteState(pasteEnabled&&!hotkeyError);
         bar.Location=new Point(left,top+3);
         if(!bar.Visible)bar.Show();
@@ -242,7 +242,7 @@ partial class MyRemote {
         protected override void WndProc(ref Message m){
             if(m.Msg==0x21){m.Result=(IntPtr)3;return;}base.WndProc(ref m);
         }
-        int pos=150;
+        int pos=182;
         Button pasteToggle;
         public void PasteState(bool enabled){
             pasteToggle.Text=enabled?"已开启":"Ctrl+V";
@@ -251,7 +251,7 @@ partial class MyRemote {
         public SessionBar(MyRemote a){
             FormBorderStyle=FormBorderStyle.None;TopMost=true;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
             BackColor=Color.FromArgb(39,41,46);ForeColor=Color.White;Font=new Font("Microsoft YaHei UI",9);
-            Caption.SetBounds(5,0,144,44);Caption.TextAlign=ContentAlignment.MiddleCenter;Controls.Add(Caption);
+            Caption.SetBounds(5,0,176,44);Caption.TextAlign=ContentAlignment.MiddleCenter;Controls.Add(Caption);
             Add("统计",()=>a.Shortcut("s"));Add("全屏",()=>a.Shortcut("f"));
             Add("切屏",delegate{
                 var menu=new ContextMenuStrip();

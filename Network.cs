@@ -70,6 +70,7 @@ partial class MyRemote {
         };
         targetTitle.UseMnemonic=false;
         host.TextChanged+=delegate{
+            if(receiver!=null && receiver.PeerIP!=host.Text.Trim())StopReceiver();
             if(!updatingList){initialChoice=false;UpdateTarget();}
         };
         if(test)return;
@@ -86,12 +87,13 @@ partial class MyRemote {
         updatingList=true;devices.SelectedItem=p;updatingList=false;
         targetTitle.Text=p==null?"远程桌面":p.Name;
         route.Text=p==null?"手动连接":p.PathLabel;
+        ResumeReceiver();
     }
     void ConnectDesktop(){
         if(Running){SessionMenu();return;}
         var p=devices.SelectedItem as Peer;
         if(p!=null&&!p.Online)throw new Exception("设备显示离线，请检查对方组网状态后刷新。");
-        Launch(StreamArgs());
+        PrepareStream(StreamArgs());
         if(p==null)return;
         try{
             Directory.CreateDirectory(folder);
@@ -187,7 +189,7 @@ partial class MyRemote {
         VerifyButtonPaint();
         using(var sampleBar=new SessionBar(this))
         using(var picture=new Bitmap(sampleBar.Width,sampleBar.Height)){
-            sampleBar.Caption.Text="00:08:24 · 23ms\n直连 · 8M";
+            sampleBar.Caption.Text="00:08:24 · 23ms\n直连 · 请求8M";
             sampleBar.ShowInTaskbar=false;sampleBar.Opacity=0;sampleBar.Show();sampleBar.Refresh();
             sampleBar.DrawToBitmap(picture,new Rectangle(Point.Empty,picture.Size));
             picture.Save(Path.Combine(root,"toolbar.png"));

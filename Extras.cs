@@ -36,7 +36,7 @@ partial class MyRemote {
                     m.Items.Add(app.Replace("&","&&"),null,delegate{
                         try{
                             if(ip!=Address()||Running)return;
-                            Launch(StreamArgs().Replace(" Desktop "," \""+app+"\" "));
+                            PrepareStream(StreamArgs().Replace(" Desktop "," \""+app+"\" "));
                         }catch(Exception ex){status.Text=ex.Message;}
                     });
                 }

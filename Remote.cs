@@ -115,7 +115,7 @@ partial class MyRemote : Form {
         preset=Choice(345,379,198,"云顶 · 均衡","云顶 · 高清","云顶 · 清晰","日常办公","高刷新率","云顶 · 30 帧","自定义");
         resolution=Choice(568,379,180,"1280x720","1920x1080","2560x1440","3840x2160");
         mode=Choice(773,379,172,"无边框","全屏","窗口");mode.SelectedIndex=2;
-        TextAt("视频编码",343,430,178,10);TextAt("帧率  FPS",566,430,150,10);TextAt("码率  Mbps",771,430,169,10);
+        TextAt("视频编码",343,430,178,10);TextAt("帧率  FPS",566,430,150,10);rateTitle=TextAt("码率  Mbps",771,430,169,10);
         codec=Choice(345,456,198,"自动协商","H.264","H.265 / HEVC","AV1");
         fps=Number(568,180,10,480);
         mbps=Number(773,172,1,500);
@@ -137,6 +137,13 @@ partial class MyRemote : Form {
             } catch(IOException){status.Text="读取地址失败，请手动输入。";}
               catch(UnauthorizedAccessException){status.Text="地址文件不可读，请手动输入。";}
         }
+        rateSummary=TextAt("",490,322,256,9);rateSummary.AutoEllipsis=true;
+        rateButton=ButtonAt("",752,303,197,RateOptions);
+        if(!test)try{strategy=Math.Max(0,Array.IndexOf(rateKeys,File.ReadAllText(Path.Combine(folder,"rate-mode.txt")).Trim()));}
+        catch(IOException){}catch(UnauthorizedAccessException){}
+        if(!test)try{permit=File.ReadAllText(PermitPath).Trim();}
+        catch(IOException){}catch(UnauthorizedAccessException){}
+        RateUI();
         SetupNetwork(test);
         shareButton=ButtonAt("剪贴板",843,215,111,ToggleSharing);
         shareInfo=TextAt("剪贴板未开启",42,374,240,9);
@@ -190,6 +197,7 @@ partial class MyRemote : Form {
         using(var u=new MyRemote(test)){
             if(!test){Application.Run(u);return 0;}
             if(!u.NetworkTests())return 6;
+            if(!AdaptiveTests())return 16;
             if(!UpdateTests())return 7;
             if(!ClipboardTests())return 10;
             if(!ToolsTests())return 14;

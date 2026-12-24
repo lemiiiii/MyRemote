@@ -20,6 +20,7 @@ partial class MyRemote {
     }
     sealed class Sample{
         public double Down,Up,Rtt,Jitter;
+        public int Missed;
     }
     static int Advice(Sample m,int presetRes,int frames,int codec){
         int ceiling=(int)Math.Round(new[]{9,17,30,60}[presetRes]*Math.Sqrt(frames/60d)*(codec==1?1.3:codec==3?.84:1));
@@ -95,6 +96,7 @@ partial class MyRemote {
         if(probe!=s||IsDisposed)return;
         CancelProbe();
         if(result==null){status.Text="测速未完成，请检查设备、版本与 TCP 48177 的网络策略。";return;}
+        if(control){recent=result;recentPeer=p.ID;freshness.Restart();}
         string metrics=String.Format("被控端 → 控制端   {0:F1} Mbps\n控制端 → 被控端   {1:F1} Mbps\n往返延迟   {2:F1} ms       抖动   {3:F1} ms",result.Down,result.Up,result.Rtt,result.Jitter);
         status.Text=String.Format("串流方向 {0:F1} Mbps   ·   往返 {1:F1} ms   ·   抖动 {2:F1} ms",result.Down,result.Rtt,result.Jitter);
         int rate=Advice(result,resolution.SelectedIndex,(int)fps.Value,codec.SelectedIndex);

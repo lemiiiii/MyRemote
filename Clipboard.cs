@@ -44,6 +44,7 @@ partial class MyRemote {
     }
     void CheckPeer(NetworkState s){
         inventory=s;
+        if(receiver!=null&&!receiver.Valid(s))StopReceiver();
         if(probe!=null && !probe.Valid(s))CancelProbe();
         if(share!=null && !share.Valid(s)) StopSharing("设备状态变化，已停止共享");
     }
