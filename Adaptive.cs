@@ -151,6 +151,19 @@ partial class MyRemote {
         }catch(Exception){}
         return 0;
     }
+    // An idle peer may need several DERP exchanges before the direct path is usable.
+    static bool NeedsWarmup(Peer p){
+        return p!=null && p.Online && TailIP(p.IP) && (!p.Active||String.IsNullOrEmpty(p.CurAddr));
+    }
+    static void WarmPath(string ip){
+        try{
+            if(!LocalAddress(ip)||!TailIP(ip)||!File.Exists(cli))return;
+            using(var p=Process.Start(Cmd("ping --c 4 --timeout 1s "+ip))){
+                p.BeginOutputReadLine();p.BeginErrorReadLine();
+                if(!p.WaitForExit(5200))p.Kill();
+            }
+        }catch(Exception){}
+    }
     static async Task<Sample> QuickLatency(string ip){
         var times=new System.Collections.Generic.List<double>();
         for(int i=0;i<5;i++){
@@ -183,6 +196,13 @@ partial class MyRemote {
         var r=QuickPeer();
         int ticket=streamAttempt;
         preparing=true;connectButton.Enabled=false;rateButton.Enabled=false;
+            if(r!=null&&NeedsWarmup(devices.SelectedItem as Peer)){
+                status.Text="智能码率 · 等待 Tailscale 建立直连…";
+                await Task.Run(()=>WarmPath(ip));
+                if(IsDisposed||Running||ticket!=streamAttempt)return;
+                if(host.Text.Trim()!=ip||!r.Valid(inventory)){status.Text="设备已变化，已取消连接。";return;}
+                RefreshNetwork();
+            }
             status.Text="智能码率 · 正在检测延迟、抖动和可用带宽…";
             var m=await QuickLatency(ip);
             if(IsDisposed||Running||ticket!=streamAttempt)return;
@@ -204,6 +224,12 @@ partial class MyRemote {
         finally{preparing=false;if(!IsDisposed){connectButton.Enabled=true;rateButton.Enabled=true;}}
     }
     static bool AdaptiveTests(){
+        var peer=new Peer{Online=true,TailscaleIPs=new[]{"100.64.0.20"}};
+        if(!NeedsWarmup(peer)||NeedsWarmup(null))return false;
+        peer.Active=true;peer.CurAddr="direct";
+        if(NeedsWarmup(peer))return false;
+        peer.CurAddr=null;
+        if(!NeedsWarmup(peer))return false;
         if(StartRate(new Sample{Down=100,Rtt=8},50,2,60,2,1)!=22||
            StartRate(new Sample{Down=100,Rtt=8},50,2,60,2,2)!=36||
            StartRate(new Sample{Down=100,Rtt=8},35,2,60,2)!=30||
