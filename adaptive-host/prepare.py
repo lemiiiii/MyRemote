@@ -32,6 +32,7 @@ patch('stream.cpp',k,k+'''
             if (auto &adaptive = session->config.monitor.yaoying; adaptive) {
               auto now = YaoyingRate::Clock::now();
               if (now >= adaptive->next) {
+                yy_exchange(session->control.expected_peer_address, *adaptive, false);
                 enet_peer_ping(event.peer);
                 adaptive->sample(static_cast<int>(event.peer->roundTripTime), now);
               }
@@ -53,6 +54,7 @@ patch('nvenc/nvenc_base.cpp',k,k+'''
       yy_config = enc_config;
       yy_init.encodeConfig = &yy_config;
       yy_rate = client_config.yaoying;
+      yy_rate->applied.store(static_cast<int>(enc_config.rcParams.averageBitRate/1000u));
       BOOST_LOG(info) << "Yaoying adaptive NVENC ready, ceiling Kbps " << yy_rate->ceiling;
     }''')
 k='assert(registered_input_buffer);\n    assert(output_bitstream);'
@@ -70,9 +72,11 @@ patch('nvenc/nvenc_base.cpp',k,k+'''
         const auto rc = nvenc->nvEncReconfigureEncoder(encoder, &change);
         if (rc == NV_ENC_SUCCESS) {
           yy_config = proposed;
+          yy_rate->applied.store(static_cast<int>(bps/1000u));
           BOOST_LOG(info) << "Yaoying NVENC applied Kbps " << bps/1000u;
         } else {
           BOOST_LOG(warning) << "Yaoying NVENC fixed rate fallback " << static_cast<int>(rc);
+          yy_rate->applied.store(0);
           yy_rate.reset();
         }
       }
@@ -88,3 +92,45 @@ patch('video.cpp', k, k.replace('&config)', '&source_config)')+'''
       config.yaoying->target.store(800);
       BOOST_LOG(info) << "Yaoying HEVC dummy frame probe 1000 -> 800 Kbps";
     }''')
+
+# Local per-peer numeric mailbox. No file paths, commands or new network sockets.
+patch("stream.cpp", "namespace stream {", """static void yy_exchange(const std::string &, YaoyingRate &, bool);
+namespace stream {""")
+k = "session.control.expected_peer_address = addr_string;"
+patch("stream.cpp", k, k+"""
+      if (auto &adaptive = session.config.monitor.yaoying; adaptive) {
+        yy_exchange(addr_string, *adaptive, true);
+        BOOST_LOG(info) << "Yaoying start / ceiling Kbps " << adaptive->target.load() << " / " << adaptive->ceiling;
+      }""")
+with (root / "stream.cpp").open("a",encoding="utf-8") as f:
+    f.write(r"""
+#ifdef _WIN32
+#include <windows.h>
+#endif
+static void yy_exchange(const std::string &address, YaoyingRate &rate, bool startup) {
+  if (startup) rate.start(0);
+#ifdef _WIN32
+  const auto ip = address.starts_with("::ffff:") ? address.substr(7) : address;
+  if (!ip.starts_with("100.") || ip.size()>15 || ip.find_first_not_of("0123456789.")!=std::string::npos) return;
+  const auto name = std::string("Local\\YaoyingRateV2-") + ip;
+  const auto h = OpenFileMappingA(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, name.c_str());
+  if (!h) return;
+  auto data = static_cast<volatile LONG *>(MapViewOfFile(h, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 32));
+  if (data) {
+    auto now = GetTickCount();
+    if (startup) {
+      auto stamp = static_cast<DWORD>(InterlockedExchange(data+1,0));
+      auto hint = InterlockedExchange(data,0);
+      if (stamp && now-stamp < 60000 && hint>=1000 && hint<=500000) rate.start(static_cast<int>(hint));
+      InterlockedExchange(data+4,0);
+    } else {
+      InterlockedExchange(data+2,rate.applied.load());
+      InterlockedExchange(data+3,rate.ceiling);
+      InterlockedExchange(data+4,static_cast<LONG>(now));
+    }
+    UnmapViewOfFile(const_cast<LONG *>(data));
+  }
+  CloseHandle(h);
+#endif
+}
+""")
