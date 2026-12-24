@@ -3,9 +3,11 @@ import shutil
 from pathlib import Path
 import sys
 
+print("Preparing adaptive host", flush=True)
 root = Path(sys.argv[1]) / "src"
 shutil.copyfile(Path(__file__).with_name("yaoying_rate.h"), root / "yaoying_rate.h")
 def patch(file, old, new):
+    print(file, flush=True)
     p = root / file
     text = p.read_text(encoding="utf-8")
     if text.count(old) != 1:

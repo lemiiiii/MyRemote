@@ -36,11 +36,12 @@ jobs:
           path: sunshine
           persist-credentials: false
           submodules: recursive
+          show-progress: false
       - shell: pwsh
         run: |
-          python overlay/adaptive-host/prepare.py sunshine
-          if ($LASTEXITCODE) {exit 1}
-          tar --exclude=.git -czf Yaoying-Sunshine-source.tar.gz sunshine
+          python -u overlay/adaptive-host/prepare.py sunshine
+          if ($LASTEXITCODE) {throw "Python failed"}
+          git -C sunshine diff --stat
 
       - name: Setup Dependencies Windows
         # if a dependency needs to be pinned, see https://github.com/LizardByte/build-deps/pull/186
@@ -198,13 +199,12 @@ jobs:
             -DSUNSHINE_PUBLISHER_ISSUE_URL="https://app.lizardbyte.dev/support"
           echo "::add-matcher::.github/matchers/gcc.json"
           ninja -j 3 -C build sunshine
+          strip build/sunshine.exe
           echo "::remove-matcher owner=gcc::"
 
 
       - uses: actions/upload-artifact@v4
         with:
           name: adaptive-host
-          path: |
-            sunshine/build/sunshine.exe
-            Yaoying-Sunshine-source.tar.gz
+          path: sunshine/build/sunshine.exe
           if-no-files-found: error
