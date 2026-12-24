@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -45,15 +46,19 @@ partial class MyRemote {
                 if(MessageBox.Show(this,"断开本次 Moonlight 串流并退出遥映？\n选择否会保留两个窗口。","结束会话",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
                 exitAfter=true;EndSession(false);return;
             }
-            StopReceiver();StopSharing();CancelProbe();sessionTick.Dispose();
+            StopLaunchWatch(true);StopLaunchWatch(false);StopReceiver();StopSharing();CancelProbe();sessionTick.Dispose();
             if(bar!=null)bar.Dispose();
         };
     }
     void StartSession(Process p,string args){
         StopSharing();
-        currentRate=int.Parse(System.Text.RegularExpressions.Regex.Match(args,@" --bitrate (\d+)").Groups[1].Value)/1000;
+        currentRate=RequestedMbps(args);
+        try{Directory.CreateDirectory(folder);File.WriteAllText(Path.Combine(folder,"rate-limit.txt"),currentRate.ToString());}
+        catch(System.IO.IOException){}catch(UnauthorizedAccessException){}
         if(lastIP!=Address()||currentRate!=suggested||initialRate==0)initialRate=currentRate;
         nextPing=bad=good=suggested=0;latency="";
+        nextRatePoll=lastRate=0;targetK=ceilingK=0;
+        rateSummary.Text=RateLabel(0,currentRate);
         lastArgs=args;lastIP=streamAddress=Address();
         lastID=(devices.SelectedItem as Peer)==null?null:((Peer)devices.SelectedItem).ID;
         streamProcess=p;streamAttempt++;
@@ -70,6 +75,7 @@ partial class MyRemote {
         if(streamProcess!=p)return;
         int code=p.ExitCode;
         requestShare=false;streamProcess=null;sessionTick.Stop();elapsed.Stop();
+        StopLaunchWatch(false);RateUI();
         if(bar!=null)bar.Hide();
         StopSharing();p.Dispose();connectButton.Text="连接桌面     →";
         if(exitAfter){Close();return;}
@@ -83,7 +89,7 @@ partial class MyRemote {
         if(lastIP!=host.Text.Trim() || lastID!=null && (devices.SelectedItem==null || ((Peer)devices.SelectedItem).ID!=lastID)){
             status.Text="设备已改变，取消重连。";return;
         }
-        try{Launch(lastArgs);}catch(Exception ex){status.Text=ex.Message;}
+        try{PrepareStream(lastArgs);}catch(Exception ex){status.Text=ex.Message;}
     }
     void FocusSession(){
         var h=StreamWindow();
@@ -105,6 +111,13 @@ partial class MyRemote {
     void TickSession(){
         if(!Running)return;
         if(streamProcess.HasExited){FinishSession(streamProcess);return;}
+        if(elapsed.ElapsedMilliseconds>=nextRatePoll){
+            nextRatePoll=elapsed.ElapsedMilliseconds+2000;
+            if(targetK>0 && elapsed.ElapsedMilliseconds-lastRate>5500){
+                targetK=ceilingK=0;rateSummary.Text=RateLabel(0,currentRate);
+            }
+            PollTarget(streamAttempt);
+        }
         if(elapsed.ElapsedMilliseconds>=nextPing){
             nextPing=elapsed.ElapsedMilliseconds+2000;MonitorPing(streamAttempt,streamAddress);
         }
@@ -133,7 +146,7 @@ partial class MyRemote {
         var hot=new Rectangle(left,top,bar.Width,bar.Visible?72:36);
         if(!hot.Contains(Cursor.Position)){bar.Hide();return;}
         var peer=inventory==null||inventory.Peer==null?null:inventory.Peer.Values.FirstOrDefault(x=>x.IP==streamAddress);
-        bar.Caption.Text=elapsed.Elapsed.ToString(@"hh\:mm\:ss")+latency+"\n"+(peer==null?"手动":peer.PathLabel.Replace("在线 · ",""))+" · 请求"+currentRate+"M"+(suggested>0?" → "+suggested+"M":"");
+        bar.Caption.Text=elapsed.Elapsed.ToString(@"hh\:mm\:ss")+latency+"\n"+(peer==null?"手动":peer.PathLabel.Replace("在线 · ",""))+" · "+RateLabel(targetK,currentRate);
         bar.PasteState(pasteEnabled&&!hotkeyError);
         bar.Location=new Point(left,top+3);
         if(!bar.Visible)bar.Show();
@@ -162,7 +175,7 @@ partial class MyRemote {
         }else if(lastArgs!=null){
             m.Items.Add("重连 "+lastIP,null,delegate{
                 if(lastIP!=host.Text.Trim()||lastID!=null&&(devices.SelectedItem==null||((Peer)devices.SelectedItem).ID!=lastID)){status.Text="请先选中上次设备。";return;}
-                try{Launch(lastArgs);}catch(Exception ex){status.Text=ex.Message;}
+                try{PrepareStream(lastArgs);}catch(Exception ex){status.Text=ex.Message;}
             });
         }
         if(!Running){
@@ -242,7 +255,7 @@ partial class MyRemote {
         protected override void WndProc(ref Message m){
             if(m.Msg==0x21){m.Result=(IntPtr)3;return;}base.WndProc(ref m);
         }
-        int pos=182;
+        int pos=226;
         Button pasteToggle;
         public void PasteState(bool enabled){
             pasteToggle.Text=enabled?"已开启":"Ctrl+V";
@@ -251,7 +264,7 @@ partial class MyRemote {
         public SessionBar(MyRemote a){
             FormBorderStyle=FormBorderStyle.None;TopMost=true;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
             BackColor=Color.FromArgb(39,41,46);ForeColor=Color.White;Font=new Font("Microsoft YaHei UI",9);
-            Caption.SetBounds(5,0,176,44);Caption.TextAlign=ContentAlignment.MiddleCenter;Controls.Add(Caption);
+            Caption.SetBounds(5,0,220,44);Caption.TextAlign=ContentAlignment.MiddleCenter;Controls.Add(Caption);
             Add("统计",()=>a.Shortcut("s"));Add("全屏",()=>a.Shortcut("f"));
             Add("切屏",delegate{
                 var menu=new ContextMenuStrip();

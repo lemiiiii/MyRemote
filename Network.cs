@@ -189,7 +189,7 @@ partial class MyRemote {
         VerifyButtonPaint();
         using(var sampleBar=new SessionBar(this))
         using(var picture=new Bitmap(sampleBar.Width,sampleBar.Height)){
-            sampleBar.Caption.Text="00:08:24 · 23ms\n直连 · 请求8M";
+            sampleBar.Caption.Text="00:08:24 · 23ms\n直连 · 目标 16.4 / 上限 25M";
             sampleBar.ShowInTaskbar=false;sampleBar.Opacity=0;sampleBar.Show();sampleBar.Refresh();
             sampleBar.DrawToBitmap(picture,new Rectangle(Point.Empty,picture.Size));
             picture.Save(Path.Combine(root,"toolbar.png"));

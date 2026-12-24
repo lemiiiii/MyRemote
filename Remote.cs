@@ -37,7 +37,7 @@ partial class MyRemote : Form {
     string StreamArgs() {
         string[] codes={"auto","H.264","HEVC","AV1"}, modes={"borderless","fullscreen","windowed"};
         return String.Format("stream {0} Desktop --resolution {1} --fps {2} --bitrate {3} --video-codec {4} --display-mode {5} --video-decoder auto --no-hdr --no-yuv444 --audio-config stereo --keep-awake --absolute-mouse",
-            Address(),resolution.Text,fps.Value,mbps.Value*1000,codes[codec.SelectedIndex],modes[mode.SelectedIndex])+(overlay?" --performance-overlay":"")+(fit?" --game-optimization":"");
+            Address(),resolution.Text,fps.Value,mbps.Value*1000,codes[codec.SelectedIndex],modes[mode.SelectedIndex])+(overlay?" --performance-overlay":"")+(fit?" --game-optimization":" --no-game-optimization");
     }
     void Launch(string args) {
         if (!File.Exists(moon)) throw new Exception("找不到 Moonlight，请重新安装遥映。");
@@ -49,7 +49,13 @@ partial class MyRemote : Form {
             if(bounds.Width>=640 && bounds.Height>=480 && bounds.Width<=7680 && bounds.Height<=4320)
                 args=System.Text.RegularExpressions.Regex.Replace(args,@" --resolution \d+x\d+"," --resolution "+size);
         }
-        var p=Process.Start(new ProcessStartInfo(moon,args){WorkingDirectory=Path.GetDirectoryName(moon),UseShellExecute=false});
+        var start=new ProcessStartInfo(moon,args){WorkingDirectory=Path.GetDirectoryName(moon),UseShellExecute=false};
+        if(stream){
+            start.EnvironmentVariables["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"]="0";
+            WatchLaunch(false);
+        }
+        Process p;
+        try{p=Process.Start(start);}catch{if(stream)StopLaunchWatch(false);throw;}
         if(!stream){
             p.Dispose();status.Text=args==""?"已打开 Moonlight。":"请在对方电脑点击「本机输入 PIN」，核对并批准配对。";
             return;
@@ -143,6 +149,10 @@ partial class MyRemote : Form {
         catch(IOException){}catch(UnauthorizedAccessException){}
         if(!test)try{permit=File.ReadAllText(PermitPath).Trim();}
         catch(IOException){}catch(UnauthorizedAccessException){}
+        if(!test)try{
+            int saved;
+            if(int.TryParse(File.ReadAllText(Path.Combine(folder,"rate-limit.txt")),out saved)&&saved>=1&&saved<=500)mbps.Value=saved;
+        }catch(IOException){}catch(UnauthorizedAccessException){}
         RateUI();
         SetupNetwork(test);
         shareButton=ButtonAt("剪贴板",843,215,111,ToggleSharing);
@@ -203,7 +213,7 @@ partial class MyRemote : Form {
             if(!ToolsTests())return 14;
             if(args.Contains("--preview"))u.RenderSample();
             u.host.Text="100.64.0.7";
-            if(!File.Exists(moon)||u.StreamArgs()!="stream 100.64.0.7 Desktop --resolution 2560x1440 --fps 60 --bitrate 8000 --video-codec HEVC --display-mode windowed --video-decoder auto --no-hdr --no-yuv444 --audio-config stereo --keep-awake --absolute-mouse")return 1;
+            if(!File.Exists(moon)||u.StreamArgs()!="stream 100.64.0.7 Desktop --resolution 2560x1440 --fps 60 --bitrate 8000 --video-codec HEVC --display-mode windowed --video-decoder auto --no-hdr --no-yuv444 --audio-config stereo --keep-awake --absolute-mouse --no-game-optimization")return 1;
             if(LocalAddress("8.8.8.8")||LocalAddress("10.0.0.2 --help")||LocalAddress("100.128.0.1")||!LocalAddress("192.168.1.2")||!LocalAddress("172.16.1.3"))return 2;
             u.preset.SelectedIndex=5;u.ApplyPreset();
             if(!u.StreamArgs().Contains("2560x1440 --fps 30 --bitrate 8000 --video-codec HEVC"))return 5;
@@ -212,6 +222,8 @@ partial class MyRemote : Form {
                 if(!u.StreamArgs().Contains("--bitrate "+new[]{8,30,15,6,50,8}[i]+"000 "))return 4;
             }
             if(!u.StreamArgs().Contains("2560x1440 --fps 120 --bitrate 50000"))return 3;
+            u.mbps.Value=25;
+            if(RequestedMbps(u.StreamArgs())!=25||StartRate(new Sample{Rtt=12},25,2,60,2)!=8)return 17;
             u.mode.SelectedIndex=1;
             if(!u.StreamArgs().Contains("--display-mode fullscreen"))return 8;
             u.mode.SelectedIndex=2;u.fps.Value=60;u.mbps.Value=12;

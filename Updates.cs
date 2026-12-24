@@ -15,7 +15,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyDescription("遥映 · 远程桌面")]
 [assembly: System.Reflection.AssemblyVersion(MyRemote.CurrentVersion)]
 partial class MyRemote {
-    internal const string CurrentVersion="0.13.1";
+    internal const string CurrentVersion="0.14.0";
     const string Releases="https://github.com/lemiiiii/MyRemote/releases/";
     const string Metadata=Releases+"latest/download/update.json";
     Button updateButton;
@@ -140,8 +140,8 @@ partial class MyRemote {
         }catch(InvalidDataException){return 12;}catch(Exception){return 13;}
     }
     static bool UpdateTests(){
-        var r=ReadManifest("{\"version\":\"0.14.0\",\"size\":3,\"sha256\":\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"}");
-        if(new Version(r.version)<=new Version("0.13.1")||!r.Url().EndsWith("/v0.14.0/MyRemote-0.14.0-Setup-x64.exe"))return false;
+        var r=ReadManifest("{\"version\":\"0.15.0\",\"size\":3,\"sha256\":\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"}");
+        if(new Version(r.version)<=new Version("0.14.0")||!r.Url().EndsWith("/v0.15.0/MyRemote-0.15.0-Setup-x64.exe"))return false;
         Validate(new MemoryStream(new byte[]{97,98,99}),r);
         try{Validate(new MemoryStream(new byte[]{97,98,100}),r);return false;}catch(InvalidDataException){}
         try{ReadManifest("{\"version\":\"../other\"}");return false;}catch(InvalidDataException){}

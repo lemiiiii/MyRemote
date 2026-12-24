@@ -19,7 +19,7 @@ partial class MyRemote {
     Label rateTitle,rateSummary;
     Sharing receiver;
     string permit="";
-    string PermitPath{get{return Path.Combine(folder,"rate-peer.txt");}}
+    string PermitPath{get{return Path.Combine(folder,"rate-peer-v2.txt");}}
     static string PeerKey(Sharing r){
         return r.LocalID+"|"+r.LocalIP+"|"+r.PeerID+"|"+r.PeerIP;
     }
@@ -34,7 +34,7 @@ partial class MyRemote {
     string recentPeer,rateSource="";
     readonly Stopwatch freshness=new Stopwatch();
     void RateUI(){
-        rateButton.Text=rateNames[strategy]+(receiver!=null?" · 可测速":"")+"   ▾";
+        rateButton.Text=rateNames[strategy]+(receiver!=null?" · 已授权":"")+"   ▾";
         rateSummary.Text=smart?"连接前按网络质量选取码率":"连接时按填写值请求";
         rateTitle.Text=smart?"码率上限  Mbps":"码率  Mbps";
     }
@@ -50,18 +50,18 @@ partial class MyRemote {
             };m.Items.Add(i);
         }
         m.Items.Add(new ToolStripSeparator());
-        m.Items.Add(permit.Length==0?"被控端 · 允许选中设备自动测速":"撤销已记住的测速授权",null,delegate{EnableReceiver();});
+        m.Items.Add(permit.Length==0?"被控端 · 允许测速与码率回传":"撤销测速与码率回传授权",null,delegate{EnableReceiver();});
         m.Items.Add("查看测速与动态调节说明",null,delegate{
             MessageBox.Show(this,(String.IsNullOrEmpty(rateSource)?"尚无自动选码记录":rateSource)+
                 "\n\n智能模式把填写的码率作为上限，保留分辨率和帧率。可在被控端选择控制设备后允许测速，或使用「网络测速」的最近结果。未测得吞吐量时按延迟保守启动。"+
-                "\n\n运行中由动态版 Sunshine 的 NVENC 根据控制通道反馈调节。原版只支持重连改码率。工具栏显示请求值，实际接收请看「统计」。手动模式只关闭连接前自动选择。","智能码率");
+                "\n\n运行中由动态版 Sunshine 的 NVENC 根据控制通道反馈调节。原版只支持重连改码率。悬浮窗显示主机编码目标和本次请求上限，主面板显示协商视频上限。协议开销和音频会占用部分带宽，实际接收请看「统计」。手动模式只关闭连接前自动选择。","智能码率");
         });
         m.Closed+=delegate{BeginInvoke(new Action(m.Dispose));};
         m.Show(rateButton,0,rateButton.Height);
     }
     void StopReceiver(){
         var r=receiver;if(r==null)return;
-        receiver=null;r.Active=false;
+        StopLaunchWatch(true);receiver=null;r.Active=false;
         if(r.Listener!=null)r.Listener.Stop();
         if(r.Socket!=null)r.Socket.Close();
         if(!IsDisposed)RateUI();
@@ -78,7 +78,9 @@ partial class MyRemote {
         c.ReceiveTimeout=1200;c.SendTimeout=1800;
         var io=c.GetStream();
         if(new BinaryReader(io).ReadInt32()!=QuickMagic)return;
-        var w=new BinaryWriter(io);
+        SendSample(new BinaryWriter(io));
+    }
+    static void SendSample(BinaryWriter w){
         w.Write(QuickMagic);
         byte[] block=new byte[16384];
         for(int i=0;i<64;i++)w.Write(block);
@@ -87,12 +89,12 @@ partial class MyRemote {
         if(permit.Length!=0){
             StopReceiver();permit="";
             try{File.Delete(PermitPath);status.Text="已撤销自动测速授权。";}
-            catch(Exception){status.Text="本次已停止，请删除本地配置 rate-peer.txt 后再重启。";}
+            catch(Exception){status.Text="本次已停止，请删除本地配置 rate-peer-v2.txt 后再重启。";}
             return;
         }
         var r=QuickPeer();
         if(r==null){MessageBox.Show(this,"请先选中在线的 Tailscale 控制设备。");return;}
-        if(MessageBox.Show(this,"记住并只允许 "+r.PeerIP+" 在连接前测速？每次发送最多 1 MiB 测试数据。仅监听本机 Tailscale 地址的 TCP 48178，退出或切换设备暂停，再次选中时恢复。可从此菜单撤销。","被控端测速",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        if(MessageBox.Show(this,"记住并只允许 "+r.PeerIP+" 测速、传入起始建议和读取当前编码目标及视频上限？每次最多 1 MiB 测试数据。仅监听本机 Tailscale 地址的 TCP 48178，退出或切换设备暂停，再次选中时恢复。可从此菜单撤销。","被控端测速",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         if(!r.Valid(inventory)||r.PeerIP!=host.Text.Trim()||receiver!=null)return;
         try{Directory.CreateDirectory(folder);File.WriteAllText(PermitPath,PeerKey(r));}
         catch(Exception){MessageBox.Show(this,"无法保存授权，未开启测速。");return;}
@@ -104,16 +106,21 @@ partial class MyRemote {
         try{
             r.Listener=new TcpListener(IPAddress.Parse(r.LocalIP),QuickPort);
             r.Listener.ExclusiveAddressUse=true;r.Listener.Start(2);
-            RateUI();status.Text="已允许 "+r.PeerIP+" 连接前测速 · 切换设备后暂停";
+            RateUI();status.Text="已允许 "+r.PeerIP+" 测速与码率回传 · 换设备暂停";
+            var throttle=new Stopwatch();
+            using(var bridge=new RateMailbox(r.PeerIP))
             while(receiver==r){
                 using(var c=await r.Listener.AcceptTcpClientAsync()){
                     if(receiver!=r||((IPEndPoint)c.Client.RemoteEndPoint).Address.ToString()!=r.PeerIP||
                        !r.Valid(inventory)||!OnTunnel(r.LocalIP)||PeerKey(r)!=permit)continue;
                     r.Socket=c;
-                    try{await Task.Run(()=>ServeSample(c));}catch(IOException){}catch(SocketException){}catch(ObjectDisposedException){}
+                    try{
+                        int hint=await Task.Run(()=>bridge.Respond(c,throttle));
+                        if(hint>0&&receiver==r)WatchLaunch(true,bridge);
+                    }catch(IOException){}catch(SocketException){}catch(ObjectDisposedException){}
                     r.Socket=null;
                 }
-                await Task.Delay(4000);
+                await Task.Delay(100);
             }
         }catch(Exception){if(receiver==r&&!IsDisposed)status.Text="测速响应已停止，请检查本机网络或端口。";}
         finally{if(receiver==r)StopReceiver();}
@@ -188,14 +195,23 @@ partial class MyRemote {
         else if(m.Jitter>=18||m.Missed==1)rate=Math.Min(rate,6);
         return Math.Max(1,Math.Min(limit,rate));
     }
+    static int RequestedMbps(string args){
+        return int.Parse(System.Text.RegularExpressions.Regex.Match(args,@" --bitrate (\d+)").Groups[1].Value)/1000;
+    }
     async void PrepareStream(string args){
         if(preparing||Running)return;
         try{
-        if(!smart){rateSource="手动选择";Launch(args);return;}
-        string ip=Address(),original=StreamArgs();
-        var r=QuickPeer();
-        int ticket=streamAttempt;
-        preparing=true;connectButton.Enabled=false;rateButton.Enabled=false;
+            string ip=Address(),original=StreamArgs();
+            int cap=RequestedMbps(args);
+            var r=QuickPeer();
+            int ticket=streamAttempt;
+            preparing=true;connectButton.Enabled=false;rateButton.Enabled=false;
+            if(!smart){
+                if(r!=null)await RateRequest(r,cap*1000);
+                if(IsDisposed||Running||ticket!=streamAttempt)return;
+                if(host.Text.Trim()!=ip||StreamArgs()!=original||r!=null&&!r.Valid(inventory)){status.Text="设备或设置已改变。";return;}
+                rateSource="手动选择";Launch(args);return;
+            }
             if(r!=null&&NeedsWarmup(devices.SelectedItem as Peer)){
                 status.Text="智能码率 · 等待 Tailscale 建立直连…";
                 await Task.Run(()=>WarmPath(ip));
@@ -214,16 +230,23 @@ partial class MyRemote {
             }
             bool cached=m.Down==0&&r!=null&&recent!=null&&recentPeer==r.PeerID&&freshness.Elapsed.TotalMinutes<5;
             if(cached){m.Down=recent.Down;m.Jitter=Math.Max(m.Jitter,recent.Jitter);}
-            int rate=StartRate(m,(int)mbps.Value,resolution.SelectedIndex,(int)fps.Value,codec.SelectedIndex,strategy);
+            int rate=StartRate(m,cap,resolution.SelectedIndex,(int)fps.Value,codec.SelectedIndex,strategy);
+            bool delivered=r!=null&&await RateRequest(r,rate*1000)!=null;
+            if(IsDisposed||Running||ticket!=streamAttempt)return;
+            if(host.Text.Trim()!=ip||StreamArgs()!=original||r!=null&&!r.Valid(inventory)){
+                status.Text="设备或设置已改变，已取消连接。";return;
+            }
             rateSource=(m.Down>0?(cached?"近期测速 ":"实测 ")+m.Down.ToString("F1")+" Mbps":"无吞吐样本，保守估算")+
-                (m.Rtt<0?" · 无 Ping 回包":" · "+m.Rtt+" ms · 抖动 "+m.Jitter.ToString("F0")+" ms")+" · 请求 "+rate+" Mbps";
-            Launch(WithRate(args,rate));
-            rateSummary.Text=(m.Down>0?(cached?"近期 ":"实测 ")+m.Down.ToString("F1")+"M":"保守估算")+"   ·   请求 "+rate+" Mbps";
+                (m.Rtt<0?" · 无 Ping 回包":" · "+m.Rtt+" ms · 抖动 "+m.Jitter.ToString("F0")+" ms")+(delivered?" · 建议起始 "+rate+"M":" · 起始由主机决定")+" · 上限 "+cap+"M";
+            Launch(args);
+            rateSummary.Text=(delivered?"起始建议 "+rate+"M":"主机决定起始值")+" · 上限 "+cap+"M";
             status.Text=rateSource;
         }catch(Exception ex){if(!IsDisposed)status.Text="连接未完成 · "+ex.Message;}
         finally{preparing=false;if(!IsDisposed){connectButton.Enabled=true;rateButton.Enabled=true;}}
     }
     static bool AdaptiveTests(){
+        if(RequestedMbps("stream 100.64.0.1 Desktop --bitrate 25000")!=25)return false;
+        if(!RateLinkTests()||!WindowTests())return false;
         var peer=new Peer{Online=true,TailscaleIPs=new[]{"100.64.0.20"}};
         if(!NeedsWarmup(peer)||NeedsWarmup(null))return false;
         peer.Active=true;peer.CurAddr="direct";
@@ -239,8 +262,7 @@ partial class MyRemote {
            StartRate(new Sample{Down=60,Rtt=11,Missed=2},25,2,60,2)!=4||
            StartRate(new Sample{Rtt=-1},35,2,60,2)!=8||
            StartRate(new Sample{Down=.2,Rtt=9},35,2,60,2)!=1||
-           StartRate(new Sample{Down=20,Rtt=13,Jitter=25},30,2,60,2)!=6||
-           WithRate("stream x Desktop --bitrate 8000 --fps 60",5)!="stream x Desktop --bitrate 5000 --fps 60")return false;
+           StartRate(new Sample{Down=20,Rtt=13,Jitter=25},30,2,60,2)!=6)return false;
         var l=new TcpListener(IPAddress.Loopback,0);
         try{
             l.Start();
@@ -256,8 +278,5 @@ partial class MyRemote {
             r.PeerID="p";r.PeerIP="100.64.0.3";
             return key!=PeerKey(r);
         }finally{l.Stop();}
-    }
-    static string WithRate(string args,int rate){
-        return System.Text.RegularExpressions.Regex.Replace(args,@" --bitrate \d+"," --bitrate "+rate*1000);
     }
 }
