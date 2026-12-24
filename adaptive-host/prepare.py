@@ -29,8 +29,12 @@ patch('stream.cpp', k, k+'''
       }''')
 k='net::packet_t packet {event.packet};'
 patch('stream.cpp',k,k+'''
-            if (auto &adaptive = session->config.monitor.yaoying; adaptive && event.peer->lastRoundTripTime) {
-              adaptive->sample(static_cast<int>(event.peer->roundTripTime), YaoyingRate::Clock::now());
+            if (auto &adaptive = session->config.monitor.yaoying; adaptive) {
+              auto now = YaoyingRate::Clock::now();
+              if (now >= adaptive->next) {
+                enet_peer_ping(event.peer);
+                adaptive->sample(static_cast<int>(event.peer->roundTripTime), now);
+              }
             }''')
 for typ in ('REQUEST_IDR_FRAME','INVALIDATE_REF_FRAMES'):
     k='server->map(packetTypes[IDX_'+typ+'], [&](session_t *session, const std::string_view &payload) {'
@@ -72,4 +76,15 @@ patch('nvenc/nvenc_base.cpp',k,k+'''
           yy_rate.reset();
         }
       }
+    }''')
+
+# Exercise a bitrate change on the existing HEVC dummy-frame validation path.
+k = 'int validate_config(std::shared_ptr<platf::display_t> disp, const encoder_t &encoder, const config_t &config) {'
+patch('video.cpp', k, k.replace('&config)', '&source_config)')+'''
+    auto config = source_config;
+    if (::config::video.yaoying_floor_kbps > 0 && encoder.name == "nvenc" &&
+        config.videoFormat == 1 && config.dynamicRange == 0 && config.chromaSamplingType == 0 && config.bitrate == 1000) {
+      config.yaoying = std::make_shared<YaoyingRate>(1000, 800, YaoyingRate::Clock::now());
+      config.yaoying->target.store(800);
+      BOOST_LOG(info) << "Yaoying HEVC dummy frame probe 1000 -> 800 Kbps";
     }''')

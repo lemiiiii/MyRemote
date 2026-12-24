@@ -197,10 +197,8 @@ jobs:
             -DSUNSHINE_PUBLISHER_NAME="${GITHUB_REPOSITORY_OWNER}" \
             -DSUNSHINE_PUBLISHER_WEBSITE="https://app.lizardbyte.dev" \
             -DSUNSHINE_PUBLISHER_ISSUE_URL="https://app.lizardbyte.dev/support"
-          echo "::add-matcher::.github/matchers/gcc.json"
           ninja -j 3 -C build sunshine
           strip build/sunshine.exe
-          echo "::remove-matcher owner=gcc::"
 
 
       - uses: actions/upload-artifact@v4
