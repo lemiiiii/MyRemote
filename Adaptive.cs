@@ -175,7 +175,7 @@ partial class MyRemote {
         var times=new System.Collections.Generic.List<double>();
         for(int i=0;i<5;i++){
             try{using(var ping=new Ping()){
-                var x=await ping.SendPingAsync(ip,380);
+                var x=await ping.SendPingAsync(ip,380,new byte[1100]);
                 if(x.Status==IPStatus.Success)times.Add(x.RoundtripTime);
             }}catch(Exception){}
             if(i<4)await Task.Delay(55);
@@ -190,15 +190,21 @@ partial class MyRemote {
         if(profile==1)rate=Math.Max(1,rate*3/4);
         if(profile==2&&m.Down>0&&m.Rtt>=0&&m.Rtt<45&&m.Jitter<=8&&m.Missed==0)
             rate=Math.Max(1,Math.Min(rate*6/5,(int)(m.Down*.80)));
-        if(m.Rtt>=180)rate=Math.Min(rate,2);
-        else if(m.Rtt>=90||m.Missed>=2)rate=Math.Min(rate,4);
-        else if(m.Jitter>=18||m.Missed==1)rate=Math.Min(rate,6);
+        if(m.Rtt>=180||m.Missed>=2)rate=Math.Min(rate,2);
+        else if(m.Rtt>=90||m.Missed==1)rate=Math.Min(rate,4);
+        else if(m.Jitter>=18)rate=Math.Min(rate,6);
         return Math.Max(1,Math.Min(limit,rate));
     }
     static int RequestedMbps(string args){
         return int.Parse(System.Text.RegularExpressions.Regex.Match(args,@" --bitrate (\d+)").Groups[1].Value)/1000;
     }
-    async void PrepareStream(string args){
+    static string RecoveryArgs(string args,int attempt){
+        if(attempt<2)return args;
+        var rx=new System.Text.RegularExpressions.Regex(@" --fps (\d+)");
+        args=rx.Replace(args,m=>" --fps "+Math.Min(30,int.Parse(m.Groups[1].Value)));
+        return System.Text.RegularExpressions.Regex.Replace(args,@" --video-codec [^ ]+"," --video-codec H.264");
+    }
+    async void PrepareStream(string args,int attempt=0){
         if(preparing||Running)return;
         try{
             string ip=Address(),original=StreamArgs();
@@ -212,7 +218,7 @@ partial class MyRemote {
                 if(host.Text.Trim()!=ip||StreamArgs()!=original||r!=null&&!r.Valid(inventory)){status.Text="设备或设置已改变。";return;}
                 rateSource="手动选择";Launch(args);return;
             }
-            if(r!=null&&NeedsWarmup(devices.SelectedItem as Peer)){
+            if(r!=null&&(attempt>0||NeedsWarmup(devices.SelectedItem as Peer))){
                 status.Text="智能码率 · 等待 Tailscale 建立直连…";
                 await Task.Run(()=>WarmPath(ip));
                 if(IsDisposed||Running||ticket!=streamAttempt)return;
@@ -231,6 +237,7 @@ partial class MyRemote {
             bool cached=m.Down==0&&r!=null&&recent!=null&&recentPeer==r.PeerID&&freshness.Elapsed.TotalMinutes<5;
             if(cached){m.Down=recent.Down;m.Jitter=Math.Max(m.Jitter,recent.Jitter);}
             int rate=StartRate(m,cap,resolution.SelectedIndex,(int)fps.Value,codec.SelectedIndex,strategy);
+            if(attempt>0)rate=Math.Min(rate,2);
             bool delivered=r!=null&&await RateRequest(r,rate*1000)!=null;
             if(IsDisposed||Running||ticket!=streamAttempt)return;
             if(host.Text.Trim()!=ip||StreamArgs()!=original||r!=null&&!r.Valid(inventory)){
@@ -238,7 +245,9 @@ partial class MyRemote {
             }
             rateSource=(m.Down>0?(cached?"近期测速 ":"实测 ")+m.Down.ToString("F1")+" Mbps":"无吞吐样本，保守估算")+
                 (m.Rtt<0?" · 无 Ping 回包":" · "+m.Rtt+" ms · 抖动 "+m.Jitter.ToString("F0")+" ms")+(delivered?" · 建议起始 "+rate+"M":" · 起始由主机决定")+" · 上限 "+cap+"M";
-            Launch(args);
+            SessionLog("probe rtt="+m.Rtt+" jitter="+m.Jitter.ToString("F1")+" missed="+(m.Rtt<0?"5":m.Missed.ToString())+"/5 down="+m.Down.ToString("F1")+" cached="+cached+" hint="+rate+" accepted="+delivered+" retry="+attempt);
+            Launch(RecoveryArgs(args,attempt));
+            if(attempt>=2){lastArgs=args;rateSource="兼容重连 · H.264 / 最高 30 帧 · "+rateSource;}
             rateSummary.Text=(delivered?"起始建议 "+rate+"M":"主机决定起始值")+" · 上限 "+cap+"M";
             status.Text=rateSource;
         }catch(Exception ex){if(!IsDisposed)status.Text="连接未完成 · "+ex.Message;}
@@ -246,6 +255,9 @@ partial class MyRemote {
     }
     static bool AdaptiveTests(){
         if(RequestedMbps("stream 100.64.0.1 Desktop --bitrate 25000")!=25)return false;
+        string sample=" --fps 60 --bitrate 25000 --video-codec HEVC --display-mode windowed";
+        if(RecoveryArgs(sample,1)!=sample||RecoveryArgs(sample,2)!=" --fps 30 --bitrate 25000 --video-codec H.264 --display-mode windowed"||
+           !RecoveryArgs(" --fps 24 --video-codec auto",2).Contains(" --fps 24 "))return false;
         if(!RateLinkTests()||!WindowTests())return false;
         var peer=new Peer{Online=true,TailscaleIPs=new[]{"100.64.0.20"}};
         if(!NeedsWarmup(peer)||NeedsWarmup(null))return false;
@@ -259,7 +271,8 @@ partial class MyRemote {
            StartRate(new Sample{Down=100,Rtt=9},8,2,60,2)!=8||
            StartRate(new Sample{Down=10,Rtt=11},35,2,60,2)!=6||
            StartRate(new Sample{Down=100,Rtt=320},35,2,60,2)!=2||
-           StartRate(new Sample{Down=60,Rtt=11,Missed=2},25,2,60,2)!=4||
+           StartRate(new Sample{Down=60,Rtt=11,Missed=2},25,2,60,2)!=2||
+           StartRate(new Sample{Down=60,Rtt=60,Missed=1},25,2,60,2)!=4||
            StartRate(new Sample{Rtt=-1},35,2,60,2)!=8||
            StartRate(new Sample{Down=.2,Rtt=9},35,2,60,2)!=1||
            StartRate(new Sample{Down=20,Rtt=13,Jitter=25},30,2,60,2)!=6)return false;

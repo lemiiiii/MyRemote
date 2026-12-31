@@ -50,7 +50,19 @@ partial class MyRemote {
             if(bar!=null)bar.Dispose();
         };
     }
+    void SessionLog(string message){
+        try{
+            Directory.CreateDirectory(folder);
+            string path=Path.Combine(folder,"sessions.log");
+            if(File.Exists(path)&&new FileInfo(path).Length>512*1024){
+                File.Copy(path,path+".1",true);File.WriteAllText(path,"");
+            }
+            File.AppendAllText(path,DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+" "+message+Environment.NewLine);
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
     void StartSession(Process p,string args){
+        int pos=args.IndexOf(" --resolution ",StringComparison.Ordinal);
+        if(pos>=0)SessionLog("launch"+args.Substring(pos));
         StopSharing();
         currentRate=RequestedMbps(args);
         try{Directory.CreateDirectory(folder);File.WriteAllText(Path.Combine(folder,"rate-limit.txt"),currentRate.ToString());}
@@ -74,6 +86,7 @@ partial class MyRemote {
     async void FinishSession(Process p){
         if(streamProcess!=p)return;
         int code=p.ExitCode;
+        SessionLog("exit="+code+" seconds="+(int)elapsed.Elapsed.TotalSeconds+" requestedClose="+closingStream+" targetKbps="+targetK+" badSamples="+bad);
         requestShare=false;streamProcess=null;sessionTick.Stop();elapsed.Stop();
         StopLaunchWatch(false);RateUI();
         if(bar!=null)bar.Hide();
@@ -89,7 +102,7 @@ partial class MyRemote {
         if(lastIP!=host.Text.Trim() || lastID!=null && (devices.SelectedItem==null || ((Peer)devices.SelectedItem).ID!=lastID)){
             status.Text="设备已改变，取消重连。";return;
         }
-        try{PrepareStream(lastArgs);}catch(Exception ex){status.Text=ex.Message;}
+        try{PrepareStream(lastArgs,retry?retries:0);}catch(Exception ex){status.Text=ex.Message;}
     }
     void FocusSession(){
         var h=StreamWindow();
@@ -182,7 +195,7 @@ partial class MyRemote {
             var ask=new ToolStripMenuItem("下次串流出现画面时申请剪贴板"){Checked=requestShare,CheckOnClick=true};
             ask.CheckedChanged+=delegate{requestShare=ask.Checked;};m.Items.Add(ask);
         }
-        var opt=new ToolStripMenuItem("异常退出后自动重试两次"){Checked=autoRetry,CheckOnClick=true};
+        var opt=new ToolStripMenuItem("异常退出后重试两次（智能模式第二次用 H.264，最高 30 帧）"){Checked=autoRetry,CheckOnClick=true};
         opt.CheckedChanged+=delegate{autoRetry=opt.Checked;};m.Items.Add(opt);
         m.Items.Add("连接时显示性能统计",null,delegate{overlay=!overlay;status.Text=overlay?"下次连接显示性能统计":"下次连接隐藏性能统计";}).Tag="overlay";
         ((ToolStripMenuItem)m.Items[m.Items.Count-1]).Checked=overlay;
